@@ -65,3 +65,21 @@ test('preparation meter escapes filenames and handles an empty stage without NaN
   assert.doesNotMatch(html, /<img|NaN|Infinity/);
   assert.match(html, /&lt;img/);
 });
+
+test('personal data migration has a clearly one-time header and real byte progress in both languages', () => {
+  for (const [lang, label] of [['ru', 'Одноразовый перенос данных NF252'], ['en', 'One-time NF252 data migration']]) {
+    const html = render({ ...base, stage: 'migration', file: 'options.txt' }, lang);
+    assert.ok(html.includes(label));
+    assert.match(html, /25%|1.0 MiB \/ 4.0 MiB/);
+    assert.match(html, /options.txt/);
+  }
+});
+
+for (const stage of ['error', 'ready']) test('settled ' + stage + ' has no active spinner, percentage or unknown-size hint', () => {
+  for (const lang of ['ru', 'en']) {
+    const html = render({ ...base, stage, file: 'config/personal.toml — both versions preserved', total: null }, lang);
+    assert.match(html, /preparation-meter settled/);
+    assert.match(html, /config\/personal.toml/);
+    assert.doesNotMatch(html, /<progress|preparation-track|Общий объём|Total size|\d+%|NaN|Infinity/);
+  }
+});

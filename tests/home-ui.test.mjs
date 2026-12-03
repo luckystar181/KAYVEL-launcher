@@ -51,6 +51,10 @@ test('stable home has no test-channel banner and describes personal data migrati
   assert.doesNotMatch(source, /ТЕСТ NF|NF21\.1\.268 TEST|не переносятся автоматически|not (?:imported|migrated) automatically/);
   assert.match(source, /pathHint: 'NeoForge 21\.1\.268\. После подготовки сборки.*options\.txt, конфиги, миры, карты и точки Xaero/);
   assert.match(source, /pathHint: 'NeoForge 21\.1\.268\. Once the modpack is prepared, options\.txt, configs, worlds, Xaero maps and waypoints/);
+  assert.match(source, /После успешного переноса повторной сверки этих данных нет/);
+  assert.match(source, /After successful migration, this data is not compared again/);
+  assert.match(source, /одинаковые файлы пропускаются, отличающиеся не перезаписываются/);
+  assert.match(source, /identical files are skipped and different files are never overwritten/);
 });
 
 test('both footer translations match the packaged launcher version', async () => {

@@ -1,10 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
 import { copyFile, lstat, readFile, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { acquireGameDirectoryLock, getInstalledManifest } from './installer.js';
 import { prepareFileDirectory, safeRelativePath, writeNewFile } from './install-files.js';
-import { fileDigest } from './official-download.js';
 import { assertRecoveryProcessesStopped } from './lock-processes.js';
 import { instancePath } from './prepare-instance.js';
 import { checkDownloadCancelled } from './download-session.js';
@@ -17,7 +16,40 @@ const journal = '.kayvel/nf252-migration.json';
 const excluded = new Set(['.kayvel', '.preparation', '.cache', 'assets', 'libraries', 'versions', 'runtime', 'natives', 'mods', 'kubejs', 'logs', 'crash-reports', 'customskinloader', 'accounts', '.kayvel-neoforge-ready', 'launcher_accounts.json', 'launcher_profiles.json']);
 type Entry = { path: string; size: number; sha256: string };
 type Plan = { schema: 1; source: string; id: string; files: Entry[]; directories: string[]; disabled: string[] };
-const fail = () => new Error('Перенос NF252 → NF268 остановлен. Старый экземпляр и резервная копия сохранены; существующие файлы не перезаписываются.');
+const fail = (path = '') => new Error('Перенос NF252 → NF268 остановлен.' + (path ? ' Не удалось проверить файл: ' + path + '.' : '') + ' Старый экземпляр и резервная копия сохранены; существующие файлы не перезаписываются.');
+const conflict = (path: string) => new Error('Перенос NF252 → NF268 остановлен: файл NF268 отличается от NF252 или небезопасен: ' + path + '. Обе версии сохранены; автоматическая перезапись отключена.');
+
+function migrationProgress(report: ReportProgress, label: string, files: Entry[]) {
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  let received = 0, completedFiles = 0, current = label;
+  const emit = () => report({ stage: 'migration', file: current, received, total, completedFiles, totalFiles: files.length });
+  emit();
+  return {
+    file(path: string) { current = label + ': ' + path; emit(); },
+    bytes(size: number) { received += size; emit(); },
+    done() { completedFiles++; emit(); }
+  };
+}
+type MigrationProgress = ReturnType<typeof migrationProgress>;
+
+async function migrationDigest(path: string, progress?: MigrationProgress) {
+  checkDownloadCancelled();
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) {
+    checkDownloadCancelled();
+    hash.update(chunk);
+    progress?.bytes(chunk.length);
+  }
+  checkDownloadCancelled();
+  return hash.digest('hex');
+}
+
+async function migrationCompleted(root: string): Promise<boolean> {
+  if (!await existingPath(root, receipt)) return false;
+  const done = await json(root, receipt) as { schema?: number; source?: string };
+  if (done.schema !== 1 || done.source !== LEGACY_INSTANCE) throw fail();
+  return true;
+}
 
 async function info(path: string) {
   try { return await lstat(path); }
@@ -48,13 +80,23 @@ function selected(path: string, managed: Set<string>) {
   const metadata = path === '.kayvel/game-defaults-v1' || path.startsWith('.kayvel/game-defaults-v1/');
   return (metadata || !excluded.has(path.split('/')[0].toLowerCase())) && !managed.has(path.toLowerCase());
 }
-async function checkedFile(root: string, file: Entry) {
+async function migrationFile(root: string, file: Entry) {
   const parts = safeRelativePath(file.path).split('/');
   await directory(root);
   for (let index = 1; index < parts.length; index++) await directory(join(root, ...parts.slice(0, index)));
   const path = join(root, file.path);
   const entry = await lstat(path);
-  if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size !== file.size || await fileDigest(path) !== file.sha256) throw fail();
+  if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size !== file.size) throw fail(file.path);
+  return { path, entry };
+}
+async function checkedFile(root: string, file: Entry, progress?: MigrationProgress) {
+  checkDownloadCancelled();
+  progress?.file(file.path);
+  const { path, entry } = await migrationFile(root, file);
+  if (await migrationDigest(path, progress) !== file.sha256) throw fail(file.path);
+  const after = await lstat(path);
+  if (!after.isFile() || after.isSymbolicLink() || after.nlink !== 1 || entry.ino !== after.ino || entry.dev !== after.dev || entry.size !== after.size || entry.mtimeMs !== after.mtimeMs) throw fail(file.path);
+  progress?.done();
   return path;
 }
 function validatePlan(value: unknown, managed: Set<string>): Plan {
@@ -78,14 +120,12 @@ export async function migrateLegacyInstance(userData: string, publicKey: string,
   await directory(userData);
   await directory(join(userData, 'instances'));
   await directory(root);
+  if (await migrationCompleted(root)) return;
   const releaseTarget = await acquireGameDirectoryLock(root);
   let releaseSource: (() => Promise<void>) | undefined;
   try {
-    if (await existingPath(root, receipt)) {
-      const done = await json(root, receipt) as { schema?: number; source?: string };
-      if (done.schema !== 1 || done.source !== LEGACY_INSTANCE) throw fail();
-      return;
-    }
+    if (await migrationCompleted(root)) return;
+    checkDownloadCancelled();
     const source = join(userData, 'instances', LEGACY_INSTANCE);
     const pending = await existingPath(root, journal);
     if (!await info(source) && !pending) {
@@ -98,7 +138,7 @@ export async function migrateLegacyInstance(userData: string, publicKey: string,
     const signed = await getInstalledManifest(join(root, '.kayvel'), publicKey);
     if (!signed) throw fail();
     const managed = new Set(signed.manifest.files.map(file => file.path.toLowerCase()));
-    stageProgress(report, 'verify', 'Сохранение options.txt, конфигов, миров, карт и точек Xaero из NF252; старые данные остаются на месте');
+    stageProgress(report, 'migration', 'Одноразовое сохранение options.txt, конфигов, миров, карт и точек Xaero из NF252; старые данные остаются на месте');
     let plan: Plan;
     if (pending) plan = validatePlan(await json(root, journal), managed);
     else {
@@ -124,10 +164,8 @@ export async function migrateLegacyInstance(userData: string, publicKey: string,
           if (entry.isSymbolicLink()) throw fail();
           if (entry.isDirectory()) { plan.directories.push(path); await walk(path); }
           else if (entry.isFile() && entry.nlink === 1) {
-            const sha256 = await fileDigest(join(source, path));
-            const after = await lstat(join(source, path));
-            if (after.isSymbolicLink() || after.nlink !== 1 || entry.ino !== after.ino || entry.dev !== after.dev || entry.size !== after.size || entry.mtimeMs !== after.mtimeMs) throw fail();
-            plan.files.push({ path, size: entry.size, sha256 });
+            plan.files.push({ path, size: entry.size, sha256: '' });
+            report({ stage: 'migration', file: 'Одноразовый перенос NF252: список файлов — ' + path, received: 0, total: null, completedFiles: plan.files.length, totalFiles: null });
           } else throw fail();
         }
       };
@@ -138,46 +176,76 @@ export async function migrateLegacyInstance(userData: string, publicKey: string,
         plan.directories.push(defaults);
         await walk(defaults);
       }
-      validatePlan(plan, managed);
       const total = plan.files.reduce((sum, file) => sum + file.size, 0);
       const disk = await statfs(root);
       if (!Number.isSafeInteger(total) || disk.bavail * disk.bsize < total * 2 + 1_000_000_000) throw new Error('Недостаточно места для переноса миров и резервной копии NF252. Старые файлы сохранены.');
       for (const path of plan.directories) {
         const entry = await existingPath(root, path);
-        if (entry && (!entry.isDirectory() || entry.isSymbolicLink())) throw fail();
+        if (entry && (!entry.isDirectory() || entry.isSymbolicLink())) throw conflict(path);
       }
-      for (const file of plan.files) if (await existingPath(root, file.path)) throw fail();
+      const existing: Entry[] = [];
+      for (const file of plan.files) {
+        const entry = await existingPath(root, file.path);
+        if (!entry) continue;
+        if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 1 || entry.size !== file.size) throw conflict(file.path);
+        existing.push(file);
+      }
+      const hashing = migrationProgress(report, 'Одноразовый перенос: проверка NF252', plan.files);
+      for (const file of plan.files) {
+        checkDownloadCancelled();
+        hashing.file(file.path);
+        const { path, entry: before } = await migrationFile(source, file);
+        file.sha256 = await migrationDigest(path, hashing);
+        const after = await lstat(path);
+        if (!after.isFile() || after.isSymbolicLink() || after.nlink !== 1 || before.ino !== after.ino || before.dev !== after.dev || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw fail(file.path);
+        hashing.done();
+      }
+      validatePlan(plan, managed);
+      const matching = migrationProgress(report, 'Одноразовая проверка уже скопированных файлов NF268', existing);
+      for (const file of existing) {
+        try { await checkedFile(root, file, matching); }
+        catch { checkDownloadCancelled(); throw conflict(file.path); }
+      }
       const backup = join(root, '.kayvel', 'migrations', 'nf252-' + plan.id, 'files');
       await prepareFileDirectory(root, '.kayvel/migrations/nf252-' + plan.id + '/files/placeholder');
       for (const path of plan.directories) await prepareFileDirectory(backup, path + '/placeholder');
+      const snapshotProgress = migrationProgress(report, 'Создание и проверка резервной копии NF252', [...plan.files, ...plan.files, ...plan.files]);
       for (const file of plan.files) {
         checkDownloadCancelled();
-        const original = await checkedFile(source, file);
+        const original = await checkedFile(source, file, snapshotProgress);
         const target = await prepareFileDirectory(backup, file.path);
         await copyFile(original, target, constants.COPYFILE_EXCL);
-        await checkedFile(backup, file);
-        await checkedFile(source, file);
+        await checkedFile(backup, file, snapshotProgress);
+        await checkedFile(source, file, snapshotProgress);
       }
+      checkDownloadCancelled();
       await writeNewFile(root, journal, JSON.stringify(plan));
     }
     const backupRelative = '.kayvel/migrations/nf252-' + plan.id + '/files';
     const backup = join(root, backupRelative);
     const snapshot = await existingPath(root, backupRelative);
     if (!snapshot?.isDirectory() || snapshot.isSymbolicLink()) throw fail();
+    const existingFiles: Entry[] = [];
+    for (const file of plan.files) if (await existingPath(root, file.path)) existingFiles.push(file);
+    const verification = migrationProgress(report, 'Проверка сохранённого снимка и продолжение переноса', [...plan.files, ...existingFiles]);
     for (const file of plan.files) {
-      await checkedFile(backup, file);
-      if (await existingPath(root, file.path)) await checkedFile(root, file);
+      await checkedFile(backup, file, verification);
+      if (await existingPath(root, file.path)) {
+        try { await checkedFile(root, file, verification); }
+        catch { checkDownloadCancelled(); throw conflict(file.path); }
+      }
     }
     for (const path of plan.directories) await prepareFileDirectory(root, path + '/placeholder');
+    const copying = migrationProgress(report, 'Перенос недостающих файлов NF252 → NF268', [...plan.files, ...plan.files]);
     for (const file of plan.files) {
       checkDownloadCancelled();
-      const original = await checkedFile(backup, file);
+      const original = await checkedFile(backup, file, copying);
       const target = await prepareFileDirectory(root, file.path);
       if (!await info(target)) {
         await copyFile(original, target, constants.COPYFILE_EXCL);
         dependencies.copied?.(file.path);
       }
-      await checkedFile(root, file);
+      await checkedFile(root, file, copying);
     }
     for (const path of plan.disabled) {
       const file = signed.manifest.files.find(file => file.path === path);
@@ -187,6 +255,7 @@ export async function migrateLegacyInstance(userData: string, publicKey: string,
         if (!current?.bytes.equals(signed.bytes) || !await hasOptionalModsMarker(root, signed.bytes)) throw fail();
       });
     }
+    checkDownloadCancelled();
     await writeNewFile(root, receipt, JSON.stringify({ schema: 1, source: LEGACY_INSTANCE, legacyPresent: true, backup: '.kayvel/migrations/nf252-' + plan.id, files: plan.files.length }));
     stageProgress(report, 'ready', 'Настройки и миры перенесены; резервные копии NF252 сохранены');
   } finally {

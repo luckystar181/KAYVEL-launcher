@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, link, symlink, lstat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, link, symlink, lstat, rename } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { migrateLegacyInstance, LEGACY_INSTANCE } from '../dist/main/instance-migration.js';
@@ -9,6 +9,7 @@ import { instancePath } from '../dist/main/prepare-instance.js';
 import { acquireGameDirectoryLock } from '../dist/main/installer.js';
 import { applyGameDefaults } from '../dist/main/game-defaults.js';
 import { optionalModsMarker, SWITCHABLE_MODS, inspectOptionalMod } from '../dist/main/optional-mod-files.js';
+import { withDownloadSignal, cancelDownload } from '../dist/main/download-session.js';
 
 const stopped = async () => {};
 async function put(root, path, bytes) {
@@ -175,3 +176,121 @@ test('resume rejects a linked snapshot ancestor without writing destination or o
   await assert.rejects(lstat(join(f.root, 'options.txt')), { code: 'ENOENT' });
   assert.deepEqual(await readdir(outside), []);
 });
+
+test('identical manually copied files are accepted without rewriting them, and missing files get a snapshot', async () => {
+  const f = await fixture();
+  const manual = ['options.txt', 'servers.dat', 'config/personal.toml', 'xaero/map/region.zip'];
+  for (const path of [...manual, 'saves/W/level.dat']) await put(f.source, path, 'fictional personal ' + path);
+  for (const path of manual) await put(f.root, path, 'fictional personal ' + path);
+  const before = await Promise.all(manual.map(path => lstat(join(f.root, path))));
+  const copied = [];
+  await migrateLegacyInstance(f.userData, f.key, () => {}, { stopped, copied: path => copied.push(path) });
+  assert.deepEqual(copied, ['saves/W/level.dat']);
+  const done = JSON.parse(await readFile(join(f.root, '.kayvel/nf252-migrated.json'), 'utf8'));
+  for (const [index, path] of manual.entries()) {
+    const after = await lstat(join(f.root, path));
+    for (const field of ['ino', 'size', 'mtimeMs', 'birthtimeMs']) assert.equal(after[field], before[index][field], path + ': ' + field);
+    assert.deepEqual(await readFile(join(f.root, path)), await readFile(join(f.source, path)));
+    assert.deepEqual(await readFile(join(f.root, done.backup, 'files', path)), await readFile(join(f.source, path)));
+  }
+  assert.equal(await readFile(join(f.root, 'saves/W/level.dat'), 'utf8'), 'fictional personal saves/W/level.dat');
+});
+
+test('same-sized but different manually copied file reports the exact conflict and imports nothing', async () => {
+  const f = await fixture();
+  await put(f.source, 'options.txt', 'source');
+  await put(f.source, 'config/personal.toml', 'legacy config');
+  await put(f.root, 'options.txt', 'target');
+  await assert.rejects(migrateLegacyInstance(f.userData, f.key, () => {}, { stopped }), /NF268 отличается.*options\.txt/);
+  assert.equal(await readFile(join(f.root, 'options.txt'), 'utf8'), 'target');
+  assert.equal(await readFile(join(f.source, 'options.txt'), 'utf8'), 'source');
+  for (const path of ['config/personal.toml', '.kayvel/nf252-migrated.json', '.kayvel/nf252-migration.json', '.kayvel/migrations']) {
+    await assert.rejects(lstat(join(f.root, path)), { code: 'ENOENT' });
+  }
+});
+
+test('completed receipt skips locks, manifests, source, snapshot and all later user-data comparisons', async () => {
+  const f = await fixture();
+  for (const path of ['options.txt', 'config/personal.toml', 'saves/W/level.dat', 'xaero/map/region.zip']) await put(f.source, path, 'original ' + path);
+  await migrateLegacyInstance(f.userData, f.key, () => {}, { stopped });
+  const receiptPath = join(f.root, '.kayvel/nf252-migrated.json');
+  const receiptBefore = await readFile(receiptPath);
+  const done = JSON.parse(receiptBefore);
+  await rename(f.source, f.source + '-preserved');
+  await rename(join(f.root, done.backup), join(f.root, done.backup + '-preserved'));
+  await writeFile(join(f.root, '.kayvel/signed-manifest.json'), 'intentionally unavailable fixture manifest');
+  const paths = ['options.txt', 'config/personal.toml', 'saves/W/level.dat', 'xaero/map/region.zip'];
+  for (const path of paths) await writeFile(join(f.root, path), 'later player change ' + path);
+  const lock = await acquireGameDirectoryLock(f.root);
+  try {
+    for (let launch = 0; launch < 3; launch++) {
+      await migrateLegacyInstance(f.userData, 'not needed after completion', () => assert.fail('completed migration must not emit checking progress'), {
+        stopped: async () => assert.fail('completed migration must not inspect processes'),
+        copied: () => assert.fail('completed migration must not copy files')
+      });
+    }
+  } finally { await lock(); }
+  assert.deepEqual(await readFile(receiptPath), receiptBefore);
+  for (const path of paths) assert.equal(await readFile(join(f.root, path), 'utf8'), 'later player change ' + path);
+});
+
+test('no-legacy receipt remains final even if NF252 later appears', async () => {
+  const f = await fixture({ legacy: false });
+  await migrateLegacyInstance(f.userData, f.key, () => {}, { stopped });
+  await put(f.source, 'options.txt', 'later old installation');
+  await migrateLegacyInstance(f.userData, f.key, () => assert.fail('must not restart import'), { stopped: async () => assert.fail('must not inspect NF252') });
+  await assert.rejects(lstat(join(f.root, 'options.txt')), { code: 'ENOENT' });
+});
+
+for (const contents of ['not JSON', JSON.stringify({ schema: 2, source: LEGACY_INSTANCE }), JSON.stringify({ schema: 1, source: 'wrong instance' })]) {
+  test('invalid completion receipt fails closed without importing: ' + contents, async () => {
+    const f = await fixture();
+    await put(f.source, 'options.txt', 'source');
+    await put(f.root, '.kayvel/nf252-migrated.json', contents);
+    await assert.rejects(migrateLegacyInstance(f.userData, f.key, () => {}, { stopped: async () => assert.fail('invalid receipt must not trigger import') }));
+    await assert.rejects(lstat(join(f.root, 'options.txt')), { code: 'ENOENT' });
+    assert.equal(await readFile(join(f.root, '.kayvel/nf252-migrated.json'), 'utf8'), contents);
+  });
+}
+
+test('one-time migration reports byte and file progress for large files in every verification phase', async () => {
+  const f = await fixture();
+  await put(f.source, 'saves/W/region/r.0.0.mca', Buffer.alloc(4 * 1024 * 1024, 73));
+  await put(f.source, 'options.txt', 'settings');
+  const events = [];
+  await migrateLegacyInstance(f.userData, f.key, progress => events.push({ ...progress }), { stopped });
+  for (const phase of ['проверка NF252', 'резервной копии NF252', 'снимка и продолжение', 'Перенос недостающих']) {
+    const measured = events.filter(event => event.file.includes(phase) && event.total > 0);
+    assert.ok(measured.some(event => event.received > 0 && event.received < event.total), phase + ': intermediate bytes');
+    assert.ok(measured.some(event => event.received === event.total && event.completedFiles === event.totalFiles), phase + ': completed');
+    for (const event of measured) {
+      assert.ok(event.received >= 0 && event.received <= event.total, phase + ': byte bounds');
+      assert.ok(event.completedFiles >= 0 && event.completedFiles <= event.totalFiles, phase + ': file bounds');
+    }
+  }
+  assert.equal(events.at(-1).stage, 'ready');
+});
+
+for (const phase of ['проверка NF252', 'резервной копии NF252', 'снимка и продолжение', 'Перенос недостающих']) {
+  test('cancellation during chunked hashing is safe and retryable: ' + phase, async () => {
+    const f = await fixture();
+    const path = 'saves/W/region/r.0.0.mca';
+    const bytes = Buffer.alloc(4 * 1024 * 1024, 91);
+    await put(f.source, path, bytes);
+    const controller = new AbortController();
+    let cancelled = false;
+    await assert.rejects(withDownloadSignal(controller.signal, () => migrateLegacyInstance(f.userData, f.key, progress => {
+      if (!cancelled && progress.file.includes(phase) && progress.received > 0 && progress.received < progress.total) {
+        cancelled = true;
+        cancelDownload(controller);
+      }
+    }, { stopped })), /отменена/);
+    assert.equal(cancelled, true);
+    assert.deepEqual(await readFile(join(f.source, path)), bytes);
+    for (const marker of ['.kayvel/nf252-migrated.json', '.kayvel/lock']) await assert.rejects(lstat(join(f.root, marker)), { code: 'ENOENT' });
+    await assert.rejects(lstat(join(f.source, '.kayvel/lock')), { code: 'ENOENT' });
+    await migrateLegacyInstance(f.userData, f.key, () => {}, { stopped });
+    assert.deepEqual(await readFile(join(f.root, path)), bytes);
+    assert.equal(JSON.parse(await readFile(join(f.root, '.kayvel/nf252-migrated.json'), 'utf8')).legacyPresent, true);
+  });
+}

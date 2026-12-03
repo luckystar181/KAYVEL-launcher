@@ -719,6 +719,57 @@ test('launch uses the nickname snapshot selected before acquiring the game lock'
   assert.equal(order.at(-1), 'unlock');
 });
 
+for (const phase of ['migration', 'verification']) test('direct Play can cancel before launch during ' + phase, async () => {
+  const entered = deferred(), finish = deferred();
+  const order = [];
+  const pause = async current => {
+    order.push(current);
+    assert.equal(downloadSession.downloadSignal().aborted, false);
+    if (phase === current) { entered.resolve(); await finish.promise; }
+  };
+  const main = await isolatedMain({ activateRelease: true, nickname: 'LocalPlayer', overrides: {
+    ...preparedModules(async () => assert.fail('No download expected'), { verifyPreparation: () => pause('verification') }),
+    './instance-migration.js': { migrateLegacyInstance: () => pause('migration') },
+    './installer.js': { acquireGameDirectoryLock: async () => { order.push('lock'); return async () => { order.push('unlock'); }; } },
+    './prepare-ffmpeg.js': { prepareFFmpeg: async () => assert.fail('Cancelled preparation must not continue to FFmpeg') }
+  } });
+  const pending = main.invoke('kayvel:play-neoforge', 'ru');
+  await entered.promise;
+  assert.equal(main.invoke('kayvel:status').downloadActive, true);
+  assert.equal(main.invoke('kayvel:status').preparingNeoForge, true);
+  assert.equal(main.invoke('kayvel:cancel-download').ok, true);
+  finish.resolve();
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.match(result.message, /отменена/);
+  assert.deepEqual(order, phase === 'migration' ? ['migration'] : ['migration', 'lock', 'verification', 'unlock']);
+  const status = main.invoke('kayvel:status');
+  assert.equal(status.downloadActive, false);
+  assert.equal(status.preparingNeoForge, false);
+  assert.equal(status.gameRunning, false);
+  assert.equal(status.preparationProgress.stage, 'error');
+  assert.match(status.preparationProgress.file, /отменена/);
+});
+
+test('direct Play displays the specific migration conflict instead of a stale verification message', async () => {
+  const message = 'Перенос остановлен: config/personal.toml отличается; обе версии сохранены.';
+  const main = await isolatedMain({ activateRelease: true, nickname: 'LocalPlayer', overrides: {
+    ...preparedModules(async () => assert.fail('No download expected'), { verifyPreparation: async () => assert.fail('No verification after failed migration') }),
+    './instance-migration.js': { migrateLegacyInstance: async (_root, _key, report) => {
+      stageProgress(report, 'verify', 'Сохранение NF252');
+      throw new Error(message);
+    } }
+  } });
+  const result = await main.invoke('kayvel:play-neoforge', 'ru');
+  assert.equal(result.ok, false);
+  assert.equal(result.message, message);
+  const status = main.invoke('kayvel:status');
+  assert.equal(status.preparationProgress.stage, 'error');
+  assert.equal(status.preparationProgress.file, message);
+  assert.equal(status.downloadActive, false);
+  assert.equal(status.preparingNeoForge, false);
+});
+
 for (const scenario of ['stable', 'migration-failure', 'test-channel']) test('legacy migration precedes final verification and defaults: ' + scenario, async () => {
   const order = [];
   const dependencies = preparedModules(async () => assert.fail('Direct launch does not prepare'), {

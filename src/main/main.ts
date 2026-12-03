@@ -422,20 +422,25 @@ async function playPreparedNeoForge(language: unknown) {
   if (!preparedInstanceReady()) return { ok: false, message: 'Экземпляр не подготовлен. Используйте «Скачать и играть».' };
   let releaseGameLock: (() => Promise<void>) | undefined;
   let gameObserved = false;
+  const controller = new AbortController();
+  downloadController = controller;
   preparingNeoForge = true;
   try {
     const profile = localProfile.read();
     const name = validateNickname(profile.nickname);
     const memoryMb = memorySettings.read().memoryMb;
     const gamePath = neoforgePath();
-    if (!TEST_CHANNEL) await migrateLegacyInstance(app.getPath('userData'), MANIFEST_PUBLIC_KEY_PEM, reportPreparation);
-    releaseGameLock = await acquireGameDirectoryLock(gamePath);
-    await verifyPreparation(gamePath, MANIFEST_PUBLIC_KEY_PEM, reportPreparation);
-    const ffmpegController = new AbortController();
-    downloadController = ffmpegController;
-    try { await withDownloadSignal(ffmpegController.signal, () => prepareFFmpeg(gamePath, reportPreparation)); }
-    finally { downloadController = null; }
-    ffmpegController.signal.throwIfAborted();
+    await withDownloadSignal(controller.signal, async () => {
+      if (!TEST_CHANNEL) await migrateLegacyInstance(app.getPath('userData'), MANIFEST_PUBLIC_KEY_PEM, reportPreparation);
+      checkDownloadCancelled();
+      releaseGameLock = await acquireGameDirectoryLock(gamePath);
+      await verifyPreparation(gamePath, MANIFEST_PUBLIC_KEY_PEM, reportPreparation);
+      checkDownloadCancelled();
+      await prepareFFmpeg(gamePath, reportPreparation);
+      checkDownloadCancelled();
+    });
+    downloadController = null;
+    controller.signal.throwIfAborted();
     applyGameDefaults(gamePath);
     const java = preparedJava(gamePath, app.getPath('userData'));
     stageProgress(reportPreparation, 'launch', 'Запуск Minecraft');
@@ -461,15 +466,16 @@ async function playPreparedNeoForge(language: unknown) {
     }
     return { ok: true, message: '' };
   } catch (error) {
-    stageProgress(reportPreparation, 'error', 'Запуск остановлен. Файлы сохранены для проверки.');
+    const message = controller.signal.aborted ? cancellationMessage : error instanceof Error ? error.message : 'Не удалось запустить NeoForge.';
+    stageProgress(reportPreparation, 'error', message);
     if (!gameObserved) {
       if (releaseGameLock) await releaseGameLock().catch(lockError => console.error('Не удалось снять блокировку игры:', lockError));
       preparingNeoForge = false;
       gameRunning = false;
       activeGamePath = null;
     }
-    return { ok: false, message: error instanceof Error ? error.message : 'Не удалось запустить NeoForge.' };
-  }
+    return { ok: false, message };
+  } finally { downloadController = null; }
 }
 
 ipcMain.handle('kayvel:play-vanilla', async (event, language: unknown) => {
