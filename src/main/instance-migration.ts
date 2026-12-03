@@ -7,7 +7,7 @@ import { prepareFileDirectory, safeRelativePath, writeNewFile } from './install-
 import { assertRecoveryProcessesStopped } from './lock-processes.js';
 import { instancePath } from './prepare-instance.js';
 import { checkDownloadCancelled } from './download-session.js';
-import { hasOptionalModsMarker, isSwitchable, moveOptionalMod } from './optional-mod-files.js';
+import { hasOptionalModsMarker, isSwitchable, moveOptionalModWithDependencies, SWITCHABLE_MODS } from './optional-mod-files.js';
 import { stageProgress, type ReportProgress } from './preparation-progress.js';
 
 export const LEGACY_INSTANCE = 'kayvel-1.21.1-neoforge-21.1.252-v3S';
@@ -102,7 +102,7 @@ async function checkedFile(root: string, file: Entry, progress?: MigrationProgre
 function validatePlan(value: unknown, managed: Set<string>): Plan {
   const plan = value as Plan;
   if (!plan || plan.schema !== 1 || plan.source !== LEGACY_INSTANCE || !/^[a-f0-9-]{36}$/.test(plan.id) ||
-      !Array.isArray(plan.files) || !Array.isArray(plan.directories) || !Array.isArray(plan.disabled) || plan.disabled.length > 3 ||
+      !Array.isArray(plan.files) || !Array.isArray(plan.directories) || !Array.isArray(plan.disabled) || plan.disabled.length > SWITCHABLE_MODS.length ||
       plan.disabled.some(path => typeof path !== 'string' || !managed.has(path.toLowerCase()) || !isSwitchable({ path, size: 0, sha256: '', url: '' })) ||
       plan.files.length + plan.directories.length > 100_000) throw fail();
   const seen = new Set<string>();
@@ -250,7 +250,7 @@ export async function migrateLegacyInstance(userData: string, publicKey: string,
     for (const path of plan.disabled) {
       const file = signed.manifest.files.find(file => file.path === path);
       if (!file) throw fail();
-      await moveOptionalMod(root, file, 'disabled', async () => {
+      await moveOptionalModWithDependencies(root, signed.manifest.files, file, 'disabled', async () => {
         const current = await getInstalledManifest(join(root, '.kayvel'), publicKey);
         if (!current?.bytes.equals(signed.bytes) || !await hasOptionalModsMarker(root, signed.bytes)) throw fail();
       });

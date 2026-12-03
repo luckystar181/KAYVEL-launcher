@@ -6,17 +6,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireGameDirectoryLock, installRelease, verifyInstalledRelease } from '../dist/main/installer.js';
 import { assertModSwitchProvenance, readModSwitches, setModEnabled } from '../dist/main/mod-switches.js';
-import { moveOptionalMod, SWITCHABLE_MODS } from '../dist/main/optional-mod-files.js';
+import { moveOptionalMod, moveOptionalModWithDependencies, SWITCHABLE_MODS } from '../dist/main/optional-mod-files.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const manifestUrl = 'https://github.com/example/kayvel/releases/download/test/manifest.json';
 
-async function fixture(run) {
+async function fixture(run, { omit = [] } = {}) {
   const dir = await mkdtemp(join(process.env.KAYVEL_TEST_TMPDIR || tmpdir(), 'kayvel-switch-test-'));
   const root = join(dir, 'game');
   const keys = generateKeyPairSync('ed25519');
   const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' });
-  const files = SWITCHABLE_MODS.map((mod, index) => ({
+  const files = SWITCHABLE_MODS.filter(mod => !omit.includes(mod.id)).map((mod, index) => ({
     path: mod.path,
     content: Buffer.from(`fictional mod ${index}`),
     url: `https://github.com/example/kayvel/releases/download/test/mod${index}.jar`
@@ -55,7 +55,7 @@ async function fixture(run) {
 
 async function install(f) { assert.equal(await installRelease(f.root, manifestUrl, f.publicKey), 'test'); }
 
-test('three signed optional mods switch both ways without losing files or breaking release verification', async () => {
+test('four signed optional mods switch both ways without losing files or breaking release verification', async () => {
   await fixture(async f => {
     assert.ok((await readModSwitches(f.root, f.publicKey)).every(item => item.state === 'unavailable'));
     await install(f);
@@ -338,4 +338,101 @@ test('a hard-linked external file or linked disabled directory blocks switching 
     assert.equal(await readFile(join(outside, 'sentinel.txt'), 'utf8'), 'keep');
     assert.deepEqual(await readFile(f.enabled(SWITCHABLE_MODS[0])), f.files[0].content);
   });
+});
+
+const iris = SWITCHABLE_MODS.find(mod => mod.id === 'iris');
+const bonk = SWITCHABLE_MODS.find(mod => mod.id === 'irisBonk');
+const states = async f => Object.fromEntries((await readModSwitches(f.root, f.publicKey)).map(mod => [mod.id, mod.state]));
+
+test('Iris Bonk switches independently, but disabling Iris first disables Bonk without downloads or file replacement', async () => {
+  await fixture(async f => {
+    await install(f);
+    const original = await lstat(f.enabled(bonk), { bigint: true });
+    const before = f.requests.length;
+    await setModEnabled(f.root, f.publicKey, 'irisBonk', false);
+    assert.equal((await states(f)).iris, 'enabled');
+    assert.equal((await states(f)).irisBonk, 'disabled');
+    await setModEnabled(f.root, f.publicKey, 'irisBonk', true);
+    await setModEnabled(f.root, f.publicKey, 'iris', false);
+    assert.deepEqual(await states(f), { iris: 'disabled', irisBonk: 'disabled', distantHorizons: 'enabled', ssrd: 'enabled' });
+    const disabled = await lstat(f.disabled(bonk), { bigint: true });
+    assert.equal(disabled.ino, original.ino);
+    assert.equal(disabled.dev, original.dev);
+    assert.equal(disabled.mtimeNs, original.mtimeNs);
+    assert.equal(disabled.nlink, 1n);
+    await verifyInstalledRelease(f.root, f.publicKey);
+    await assert.rejects(setModEnabled(f.root, f.publicKey, 'irisBonk', true), /Сначала включите Iris/);
+    assert.equal((await states(f)).irisBonk, 'disabled');
+    await setModEnabled(f.root, f.publicKey, 'iris', true);
+    assert.equal((await states(f)).irisBonk, 'disabled', 'must not override the separate Bonk preference');
+    await setModEnabled(f.root, f.publicKey, 'irisBonk', true);
+    assert.equal((await states(f)).irisBonk, 'enabled');
+    assert.equal(f.requests.length, before);
+    await verifyInstalledRelease(f.root, f.publicKey);
+  });
+});
+
+for (const repair of ['iris', 'irisBonk']) test('existing old-launcher Iris-off/Bonk-on state can be safely disabled via ' + repair, async () => {
+  await fixture(async f => {
+    await install(f);
+    await moveOptionalMod(f.root, f.manifest.files.find(file => file.path === iris.path), 'disabled', () => assertModSwitchProvenance(f.root, f.publicKey, f.bytes));
+    assert.equal((await states(f)).irisBonk, 'enabled');
+    await assert.rejects(setModEnabled(f.root, f.publicKey, 'irisBonk', true), /Сначала включите Iris/);
+    await setModEnabled(f.root, f.publicKey, repair, false);
+    assert.equal((await states(f)).iris, 'disabled');
+    assert.equal((await states(f)).irisBonk, 'disabled');
+    await verifyInstalledRelease(f.root, f.publicKey);
+  });
+});
+
+test('a conflict in Iris Bonk prevents disabling Iris without removing either file', async () => {
+  await fixture(async f => {
+    await install(f);
+    await writeFile(f.enabled(bonk), 'external Bonk change');
+    await assert.rejects(setModEnabled(f.root, f.publicKey, 'iris', false));
+    assert.deepEqual(await readFile(f.enabled(iris)), f.files.find(file => file.path === iris.path).content);
+    assert.equal(await readFile(f.enabled(bonk), 'utf8'), 'external Bonk change');
+    await assert.rejects(lstat(f.disabled(iris)), { code: 'ENOENT' });
+    await assert.rejects(lstat(f.disabled(bonk)), { code: 'ENOENT' });
+  });
+});
+
+test('interruption after disabling Bonk leaves Iris on, and retry safely completes the pair', async () => {
+  await fixture(async f => {
+    await install(f);
+    let checks = 0;
+    await assert.rejects(moveOptionalModWithDependencies(f.root, f.manifest.files, { ...f.manifest.files.find(file => file.path === iris.path) }, 'disabled', async () => {
+      if (++checks === 3) throw new Error('synthetic interruption before moving Iris');
+      await assertModSwitchProvenance(f.root, f.publicKey, f.bytes);
+    }), /synthetic interruption/);
+    assert.equal(checks, 3);
+    assert.equal((await states(f)).iris, 'enabled');
+    assert.equal((await states(f)).irisBonk, 'disabled');
+    await verifyInstalledRelease(f.root, f.publicKey);
+    await setModEnabled(f.root, f.publicKey, 'iris', false);
+    assert.equal((await states(f)).iris, 'disabled');
+    assert.equal((await states(f)).irisBonk, 'disabled');
+  });
+});
+
+test('signed older modpack without Bonk still allows Iris switching without creating or downloading Bonk', async () => {
+  await fixture(async f => {
+    await install(f);
+    const before = f.requests.length;
+    await setModEnabled(f.root, f.publicKey, 'iris', false);
+    await setModEnabled(f.root, f.publicKey, 'iris', true);
+    assert.equal((await states(f)).irisBonk, 'unavailable');
+    assert.equal(f.requests.length, before);
+    await assert.rejects(lstat(f.enabled(bonk)), { code: 'ENOENT' });
+    await assert.rejects(lstat(f.disabled(bonk)), { code: 'ENOENT' });
+  }, { omit: ['irisBonk'] });
+});
+
+test('Bonk cannot be enabled when Iris is absent from the signed manifest', async () => {
+  await fixture(async f => {
+    await install(f);
+    await setModEnabled(f.root, f.publicKey, 'irisBonk', false);
+    await assert.rejects(setModEnabled(f.root, f.publicKey, 'irisBonk', true), /Сначала включите Iris/);
+    assert.equal((await states(f)).irisBonk, 'disabled');
+  }, { omit: ['iris'] });
 });

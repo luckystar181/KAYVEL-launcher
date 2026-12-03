@@ -24,7 +24,7 @@ async function fixture({ legacy = true } = {}) {
   if (legacy) await mkdir(source);
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const key = publicKey.export({ type: 'spki', format: 'pem' });
-  const paths = ['resourcepacks/managed.zip', SWITCHABLE_MODS[0].path];
+  const paths = ['resourcepacks/managed.zip', ...SWITCHABLE_MODS.map(mod => mod.path)];
   const files = paths.map(path => ({ path, size: 7, sha256: createHash('sha256').update('managed').digest('hex'), url: 'https://github.com/example/pack/releases/download/v0.2.11-v3S/' + path.split('/').pop() }));
   for (const path of paths) await put(root, path, 'managed');
   const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: 'v0.2.11-v3S', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268', files }));
@@ -59,6 +59,7 @@ test('NF252 migration copies personal data and completed defaults, preserves ori
   await assert.rejects(lstat(join(f.root, 'mods/old.jar')), { code: 'ENOENT' });
   await assert.rejects(lstat(join(f.root, 'kubejs/server_scripts/old.js')), { code: 'ENOENT' });
   assert.equal(await inspectOptionalMod(f.root, f.files[1]), 'disabled');
+  assert.equal(await inspectOptionalMod(f.root, f.files.find(file => file.path === SWITCHABLE_MODS.find(mod => mod.id === 'irisBonk').path)), 'disabled', 'legacy Iris-off preference must also disable dependent Bonk');
   assert.equal(await readFile(join(f.userData, 'local-profile.json'), 'utf8'), 'fictional profile');
   const done = JSON.parse(await readFile(join(f.root, '.kayvel/nf252-migrated.json'), 'utf8'));
   assert.equal(await readFile(join(f.root, done.backup, 'files/options.txt'), 'utf8'), options);
@@ -68,6 +69,22 @@ test('NF252 migration copies personal data and completed defaults, preserves ori
   await migrateLegacyInstance(f.userData, f.key, () => {}, { stopped: async () => assert.fail('completed migration must not inspect processes') });
   assert.equal(await readFile(join(f.root, 'options.txt'), 'utf8'), 'later player choice');
   assert.equal(await readFile(join(f.source, 'options.txt'), 'utf8'), options);
+});
+
+test('migration resumes with all four optional mods disabled and never imports old JAR bytes', async () => {
+  const f = await fixture();
+  for (const mod of SWITCHABLE_MODS) await put(f.source, '.kayvel/disabled-mods/' + mod.path.slice(5), 'untrusted old mod bytes');
+  await put(f.source, 'options.txt', 'fictional options');
+  await assert.rejects(migrateLegacyInstance(f.userData, f.key, () => {}, { stopped, copied: () => { throw new Error('synthetic pause'); } }), /synthetic pause/);
+  const journal = JSON.parse(await readFile(join(f.root, '.kayvel/nf252-migration.json'), 'utf8'));
+  assert.equal(journal.disabled.length, 4);
+  await migrateLegacyInstance(f.userData, f.key, () => {}, { stopped });
+  for (const mod of SWITCHABLE_MODS) {
+    assert.equal(await inspectOptionalMod(f.root, f.files.find(file => file.path === mod.path)), 'disabled');
+    assert.equal(await readFile(join(f.root, '.kayvel/disabled-mods', mod.path.slice(5)), 'utf8'), 'managed');
+    assert.equal(await readFile(join(f.source, '.kayvel/disabled-mods', mod.path.slice(5)), 'utf8'), 'untrusted old mod bytes');
+  }
+  assert.equal(await readFile(join(f.root, 'options.txt'), 'utf8'), 'fictional options');
 });
 
 test('new installation without NF252 records no import and does not probe processes', async () => {

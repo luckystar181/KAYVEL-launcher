@@ -15,9 +15,9 @@ type Status = { downloadActive: boolean; downloadCancelling: boolean; preparatio
 type Result = { ok: boolean; message: string };
 type GameExit = { code: number | null; gamePath: string };
 type LocalProfile = { nickname: string };
-type ModId = 'iris' | 'distantHorizons' | 'ssrd';
+type ModId = 'iris' | 'irisBonk' | 'distantHorizons' | 'ssrd';
 type ModSwitch = { id: ModId; state: 'enabled' | 'disabled' | 'unavailable' | 'conflict'; message?: string };
-const modLabels: Record<ModId, string> = { iris: 'Iris', distantHorizons: 'Distant Horizons', ssrd: 'Separate Sable Render Distance' };
+const modLabels: Record<ModId, string> = { iris: 'Iris', irisBonk: 'Iris Bonk', distantHorizons: 'Distant Horizons', ssrd: 'Separate Sable Render Distance' };
 declare global {
   interface Window {
     kayvel: {
@@ -55,7 +55,7 @@ const strings = {
     description: 'Пространство для своей команды. Всё необходимое - в одном месте.',
     install: 'УСТ. МОДПАК', play: 'ИГРАТЬ', settings: 'Настройки',
     preparing: 'Подготовка файлов…', noRelease: 'Сборка ещё не опубликована',
-    downloadReady: 'Подписанный релиз доступен для установки файлов модпака', version: 'Версия лаунчера 0.2.15 · v3S',
+    downloadReady: 'Подписанный релиз доступен для установки файлов модпака', version: 'Версия лаунчера 0.2.16 · v3S',
     language: 'Язык', back: 'Назад', gameFolder: 'Папка Minecraft с модами',
     stage: 'СОСТОЯНИЕ ПРОЕКТА', pack: 'Модпак', game: 'Minecraft',
     soon: 'В разработке', waiting: 'Ожидает публикации', available: 'Подписанный релиз настроен',
@@ -71,7 +71,7 @@ const strings = {
     description: 'A place for your team. Everything you need in one place.',
     install: 'INSTALL', play: 'PLAY', settings: 'Settings',
     preparing: 'Preparing files…', noRelease: 'No modpack release has been published',
-    downloadReady: 'A signed modpack release is available for file installation', version: 'Launcher 0.2.15 · v3S',
+    downloadReady: 'A signed modpack release is available for file installation', version: 'Launcher 0.2.16 · v3S',
     language: 'Language', back: 'Back', gameFolder: 'Modded Minecraft folder',
     stage: 'PROJECT STATUS', pack: 'Modpack', game: 'Minecraft',
     soon: 'In development', waiting: 'Awaiting release', available: 'Signed release configured',
@@ -231,9 +231,11 @@ function App() {
     try {
       const result = await window.kayvel.setModEnabled(id, enabled);
       setModMessage(result.message);
-      await refreshModSwitches();
     } catch (error) { setModMessage(error instanceof Error ? error.message : 'Не удалось переключить мод.'); }
-    finally { setBusy(false); }
+    finally {
+      await refreshModSwitches();
+      setBusy(false);
+    }
   }
   useEffect(() => {
     let active = true;
@@ -321,11 +323,13 @@ function App() {
       <section className="mod-settings" aria-labelledby="mods-heading">
         <div className="mod-settings-head"><h2 id="mods-heading">{lang === 'ru' ? 'Дополнительные моды' : 'Optional mods'}</h2><button type="button" disabled={busy} onClick={() => void refreshModSwitches()}>{lang === 'ru' ? 'Проверить' : 'Refresh'}</button></div>
         <p>{lang === 'ru' ? 'Файл отключённого мода сохраняется, и его можно включить обратно. Работает только с новой установленной подписанной сборкой; старые файлы автоматически не меняются.' : 'Disabled mod files are kept and can be enabled again. A newly installed signed modpack is required; old files are not changed automatically.'}</p>
+        <p>{lang === 'ru' ? 'Iris Bonk зависит от Iris: отключение Iris также отключает Iris Bonk. Обратное включение Iris не включает Iris Bonk автоматически — его можно включить отдельно.' : 'Iris Bonk requires Iris: disabling Iris also disables Iris Bonk. Re-enabling Iris does not automatically enable Iris Bonk; you can enable it separately.'}</p>
         {(Object.keys(modLabels) as ModId[]).map(id => {
           const mod = modSwitches?.find(item => item.id === id);
           const available = mod?.state === 'enabled' || mod?.state === 'disabled';
+          const needsIris = id === 'irisBonk' && mod?.state === 'disabled' && modSwitches?.find(item => item.id === 'iris')?.state !== 'enabled';
           const stateText = !mod ? (lang === 'ru' ? 'Проверка…' : 'Checking…') : mod.state === 'enabled' ? (lang === 'ru' ? 'Включён' : 'Enabled') : mod.state === 'disabled' ? (lang === 'ru' ? 'Выключен' : 'Disabled') : mod.state === 'conflict' ? (lang === 'ru' ? 'Требуется проверка' : 'Needs inspection') : (lang === 'ru' ? 'Недоступен' : 'Unavailable');
-          return <div className="mod-row" key={id}><div><strong>{modLabels[id]}</strong><small>{mod?.message || stateText}</small></div><label className="mod-toggle"><span className="sr-only">{modLabels[id]}</span><input type="checkbox" checked={mod?.state === 'enabled'} disabled={!available || busy || !status || status.gameRunning || status.preparingVanilla || status.preparingNeoForge || status.installing || status.modSwitching} onChange={event => void changeMod(id, event.target.checked)} /><span>{stateText}</span></label></div>;
+          return <div className="mod-row" key={id}><div><strong>{modLabels[id]}</strong><small>{mod?.message || (needsIris ? (lang === 'ru' ? 'Для включения сначала включите Iris.' : 'Enable Iris first to enable this mod.') : stateText)}</small></div><label className="mod-toggle"><span className="sr-only">{modLabels[id]}</span><input type="checkbox" checked={mod?.state === 'enabled'} disabled={!available || needsIris || busy || !status || status.gameRunning || status.preparingVanilla || status.preparingNeoForge || status.installing || status.modSwitching} onChange={event => void changeMod(id, event.target.checked)} /><span>{stateText}</span></label></div>;
         })}
         <p role="status">{modMessage}</p>
         <p>{lang === 'ru' ? 'Не переключайте моды, пока Minecraft запущен вне KAYVEL. При конфликте или сбое не удаляйте файлы наугад.' : 'Do not switch mods while Minecraft is running outside KAYVEL. If there is a conflict or failure, do not delete files blindly.'}</p>

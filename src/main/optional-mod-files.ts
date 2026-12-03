@@ -7,6 +7,7 @@ import { sameKnownFile } from './file-identity.js';
 
 export const SWITCHABLE_MODS = [
   { id: 'iris', path: 'mods/iris-neoforge-1.8.14-beta.1+mc1.21.1.jar' },
+  { id: 'irisBonk', path: 'mods/iris_bonk-1.21.1-0.1.5-neoforge.jar' },
   { id: 'distantHorizons', path: 'mods/DistantHorizons-3.3.3-1.21.1-fabric-neoforge.jar' },
   { id: 'ssrd', path: 'mods/SSRD-1.8.8-1.21.1.jar' }
 ] as const;
@@ -104,6 +105,20 @@ export async function inspectOptionalMod(root: string, file: ManagedFile): Promi
   const state = enabled ? 'enabled' : 'disabled';
   await verifyFile(location[state], file);
   return state;
+}
+
+export async function moveOptionalModWithDependencies(root: string, files: ManagedFile[], file: ManagedFile, target: ModState, assertProvenance: () => Promise<void>): Promise<ModState> {
+  const iris = files.find(item => item.path === SWITCHABLE_MODS.find(mod => mod.id === 'iris')!.path);
+  const bonk = files.find(item => item.path === SWITCHABLE_MODS.find(mod => mod.id === 'irisBonk')!.path);
+  await inspectOptionalMod(root, file);
+  if (file.path === bonk?.path && target === 'enabled' && (!iris || await inspectOptionalMod(root, iris) !== 'enabled')) {
+    throw new Error('Iris Bonk зависит от Iris. Сначала включите Iris в настройках.');
+  }
+  if (file.path === iris?.path && target === 'disabled' && bonk) {
+    // Disable the dependent first so interruption never leaves Bonk enabled without Iris.
+    await moveOptionalMod(root, bonk, 'disabled', assertProvenance);
+  }
+  return await moveOptionalMod(root, file, target, assertProvenance);
 }
 
 export async function moveOptionalMod(root: string, file: ManagedFile, target: ModState, assertProvenance: () => Promise<void>): Promise<ModState> {

@@ -352,7 +352,7 @@ ipcMain.handle('kayvel:mod-switch-set', async (event, id: unknown, enabled: unkn
   modSwitching = true;
   try {
     await setModEnabled(neoforgePath(), MANIFEST_PUBLIC_KEY_PEM, id, enabled);
-    return { ok: true, message: enabled ? 'Мод включён.' : 'Мод отключён; файл сохранён.' };
+    return { ok: true, message: id === 'iris' && !enabled ? 'Iris и зависимый Iris Bonk (если он есть в сборке) отключены; файлы сохранены.' : enabled ? 'Мод включён.' : 'Мод отключён; файл сохранён.' };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : 'Не удалось переключить мод.' };
   } finally { modSwitching = false; }

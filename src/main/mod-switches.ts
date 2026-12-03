@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { acquireGameDirectoryLock, getInstalledManifest, verifyInstalledRelease } from './installer.js';
-import { hasOptionalModsMarker, inspectOptionalMod, moveOptionalMod, SWITCHABLE_MODS, SwitchableModId } from './optional-mod-files.js';
+import { hasOptionalModsMarker, inspectOptionalMod, moveOptionalModWithDependencies, SWITCHABLE_MODS, SwitchableModId } from './optional-mod-files.js';
 
 type DisplayState = 'enabled' | 'disabled' | 'unavailable' | 'conflict';
 export type ModSwitchStatus = { id: SwitchableModId; state: DisplayState; message?: string };
@@ -75,6 +75,6 @@ export async function setModEnabled(root: string, publicKeyPem: string, id: unkn
     const file = installed.manifest.files.find(item => item.path === definition.path);
     if (!file) throw new Error('Этого файла нет в подписанном манифесте.');
     await verifyInstalledRelease(root, publicKeyPem);
-    await moveOptionalMod(root, file, enabled ? 'enabled' : 'disabled', () => assertModSwitchProvenance(root, publicKeyPem, installed.bytes));
+    await moveOptionalModWithDependencies(root, installed.manifest.files, file, enabled ? 'enabled' : 'disabled', () => assertModSwitchProvenance(root, publicKeyPem, installed.bytes));
   } finally { await releaseLock(); }
 }
