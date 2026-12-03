@@ -16,6 +16,7 @@ import { requireAvailableJava21 } from './game-launch-policy.js';
 import { createMemorySettingsStore } from './memory-settings.js';
 import { gamePreparationUnavailable } from './game-preparation.js';
 import { createLocalProfileStore } from './local-profile.js';
+import { migrateLegacyInstance } from './instance-migration.js';
 import { applyGameDefaults } from './game-defaults.js';
 import { createGameBestStore } from './game-best.js';
 import { instancePath, prepareInstance, preparedJava, verifyPreparation } from './prepare-instance.js';
@@ -422,6 +423,7 @@ async function playPreparedNeoForge(language: unknown) {
     const name = validateNickname(profile.nickname);
     const memoryMb = memorySettings.read().memoryMb;
     const gamePath = neoforgePath();
+    if (!TEST_CHANNEL) await migrateLegacyInstance(app.getPath('userData'), MANIFEST_PUBLIC_KEY_PEM, reportPreparation);
     releaseGameLock = await acquireGameDirectoryLock(gamePath);
     await verifyPreparation(gamePath, MANIFEST_PUBLIC_KEY_PEM, reportPreparation);
     const ffmpegController = new AbortController();

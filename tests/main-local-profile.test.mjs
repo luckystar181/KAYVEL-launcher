@@ -19,7 +19,7 @@ const missingEntry = () => { throw Object.assign(new Error('missing'), { code: '
 const fixtureCandidate = { manifest: { buildVersion: 'v0.2.2-v3S' }, bytes: Buffer.from('fixture'), signature: 'fixture' };
 
 test('published local-profile release is configured without the historical Core release', async () => {
-  assert.equal(RELEASE_MANIFEST_URL, 'https://github.com/luckystar181/KAYVEL-mods/releases/download/v0.2.10-v3S/manifest.json');
+  assert.equal(RELEASE_MANIFEST_URL, 'https://github.com/luckystar181/KAYVEL-mods/releases/download/v0.2.11-v3S/manifest.json');
   assert.equal(createPublicKey(MANIFEST_PUBLIC_KEY_PEM).asymmetricKeyType, 'ed25519');
   const source = await readFile(new URL('../dist/main/main.js', import.meta.url), 'utf8');
   assert.ok(source.includes('const localProfileReleaseReady = true;'));
@@ -81,6 +81,7 @@ async function isolatedMain({ activateRelease = false, testChannel = false, nick
         saveNickname: nickname => { profile.nickname = nickname; return { ...profile }; }
       };
     } },
+    './instance-migration.js': { migrateLegacyInstance: async () => {} },
     './game-defaults.js': { applyGameDefaults: () => assert.fail('Unexpected game defaults application') },
     './game-best.js': { createGameBestStore: () => ({ read: () => 0, save: score => score }) },
     './prepare-instance.js': { instancePath: path => join(path, 'instances', 'kayvel-1.21.1-neoforge-21.1.268-v3S') },
@@ -682,6 +683,28 @@ test('launch uses the nickname snapshot selected before acquiring the game lock'
   child.emit('exit', 0);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(order.at(-1), 'unlock');
+});
+
+for (const scenario of ['stable', 'migration-failure', 'test-channel']) test('legacy migration precedes final verification and defaults: ' + scenario, async () => {
+  const order = [];
+  const dependencies = preparedModules(async () => assert.fail('Direct launch does not prepare'), {
+    verifyPreparation: async () => { order.push('verify'); },
+    preparedJava: () => assert.fail('Synthetic test stops before Java')
+  });
+  const main = await isolatedMain({ activateRelease: true, testChannel: scenario === 'test-channel', nickname: 'LocalPlayer', overrides: {
+    ...dependencies,
+    'node:fs': { ...dependencies['node:fs'], mkdirSync: () => {} },
+    './instance-migration.js': { migrateLegacyInstance: async (root, key) => {
+      order.push('migration');
+      assert.equal(root, join('fictional-profile', 'launcher'));
+      assert.equal(key, 'fictional-public-key');
+      if (scenario === 'migration-failure') throw new Error('migration blocked');
+    } },
+    './installer.js': { acquireGameDirectoryLock: async () => { order.push('lock'); return async () => { order.push('unlock'); }; } },
+    './game-defaults.js': { applyGameDefaults: () => { order.push('defaults'); throw new Error('synthetic stop'); } }
+  } });
+  assert.equal((await main.invoke('kayvel:play-neoforge', 'ru')).ok, false);
+  assert.deepEqual(order, scenario === 'migration-failure' ? ['migration'] : [...(scenario === 'stable' ? ['migration'] : []), 'lock', 'verify', 'defaults', 'unlock']);
 });
 
 for (const failDefaults of [false, true]) {

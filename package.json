@@ -1,6 +1,6 @@
 {
-  "name": "kayvel-launcher-nf268-test",
-  "version": "0.2.13-nf268.1",
+  "name": "kayvel-launcher",
+  "version": "0.2.13",
   "private": true,
   "type": "module",
   "main": "dist/main/main.js",
