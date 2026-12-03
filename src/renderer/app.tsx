@@ -55,11 +55,11 @@ const strings = {
     description: 'Пространство для своей команды. Всё необходимое - в одном месте.',
     install: 'УСТ. МОДПАК', play: 'ИГРАТЬ', settings: 'Настройки',
     preparing: 'Подготовка файлов…', noRelease: 'Сборка ещё не опубликована',
-    downloadReady: 'Подписанный релиз доступен для установки файлов модпака', version: 'Версия лаунчера 0.2.13 · v3S',
+    downloadReady: 'Подписанный релиз доступен для установки файлов модпака', version: 'Версия лаунчера 0.2.14 · v3S',
     language: 'Язык', back: 'Назад', gameFolder: 'Папка Minecraft с модами',
     stage: 'СОСТОЯНИЕ ПРОЕКТА', pack: 'Модпак', game: 'Minecraft',
     soon: 'В разработке', waiting: 'Ожидает публикации', available: 'Подписанный релиз настроен',
-    pathHint: 'Отдельный новый экземпляр. Прежние установки, моды и миры автоматически не переносятся.',
+    pathHint: 'NeoForge 21.1.268. После подготовки сборки сюда копируются options.txt, конфиги, миры, карты и точки Xaero и другие пользовательские данные из NF252. Старая папка и резервная копия сохраняются; при конфликте перенос останавливается без перезаписи файлов.',
     vanilla: 'Ванильная 1.21.1', vanillaInstall: '1.21.1 НЕДОСТУПНА', vanillaPlay: 'ЗАПУСТИТЬ ТЕСТ',
     profile: 'Профиль', nickname: 'Ник, который вам установили на Discord-сервере',
     vanillaReady: 'Установлено', vanillaWaiting: 'Не установлена', running: 'Игра запущена',
@@ -71,11 +71,11 @@ const strings = {
     description: 'A place for your team. Everything you need in one place.',
     install: 'INSTALL', play: 'PLAY', settings: 'Settings',
     preparing: 'Preparing files…', noRelease: 'No modpack release has been published',
-    downloadReady: 'A signed modpack release is available for file installation', version: 'Launcher 0.2.13 · v3S',
+    downloadReady: 'A signed modpack release is available for file installation', version: 'Launcher 0.2.14 · v3S',
     language: 'Language', back: 'Back', gameFolder: 'Modded Minecraft folder',
     stage: 'PROJECT STATUS', pack: 'Modpack', game: 'Minecraft',
     soon: 'In development', waiting: 'Awaiting release', available: 'Signed release configured',
-    pathHint: 'A separate new instance. Existing installations, mods and worlds are not migrated automatically.',
+    pathHint: 'NeoForge 21.1.268. Once the modpack is prepared, options.txt, configs, worlds, Xaero maps and waypoints, and other personal data are copied here from NF252. The old folder and a backup are kept; conflicts stop migration without overwriting files.',
     vanilla: 'Vanilla 1.21.1', vanillaInstall: '1.21.1 UNAVAILABLE', vanillaPlay: 'LAUNCH TEST',
     profile: 'Profile', nickname: 'Nickname assigned to you on the Discord server',
     vanillaReady: 'Installed', vanillaWaiting: 'Not installed', running: 'Game running',
@@ -315,7 +315,6 @@ function App() {
       </div>
     </header>
     <main>
-      <p className="eyebrow" role="note">{lang === 'ru' ? 'ТЕСТ NF21.1.268 · отдельная установка · прежние настройки и миры не переносятся автоматически' : 'NF21.1.268 TEST · separate installation · previous settings and worlds are not imported automatically'}</p>
       <div className="topline"><span className="edition">MINECRAFT 1.21.1 <span className="divider">/</span> NEOFORGE</span><nav className="top-tabs" aria-label={lang === 'ru' ? 'Разделы' : 'Sections'}><button className={skinGuideOpen ? 'active' : ''} aria-haspopup="dialog" onClick={() => { setGameOpen(false); setSkinGuideOpen(true); }}>{lang === 'ru' ? 'Гайд по скину' : 'Skin guide'}</button><button className={gameOpen ? 'active' : ''} onClick={() => { setSkinGuideOpen(false); setGameOpen(true); }}>{lang === 'ru' ? 'Мини-игра' : 'Mini-game'}</button></nav><button className="settings" onClick={toggleSettings} aria-label={t.settings} title={t.settings}>⚙</button></div>
       {settings ? <section className="settings-panel"><span className="eyebrow">KAYVEL / {t.settings.toUpperCase()}</span><h1>{t.settings}</h1><label htmlFor="language">{t.language}</label><select id="language" value={lang} onChange={event => setLang(event.target.value as 'ru' | 'en')}><option value="ru">Русский</option><option value="en">English</option></select><div className="path-block"><div className="path-block-heading"><span className="eyebrow">{t.gameFolder}</span><button type="button" className="open-game-folder" disabled={!status || openingFolder} onClick={() => void openGameFolder()}>{lang === 'ru' ? 'Открыть папку' : 'Open folder'}</button></div><code>{status?.gamePath ?? '…'}</code><p>{t.pathHint}</p><p role="status">{folderMessage}</p></div>
       <section className="memory-settings" aria-labelledby="memory-heading"><h2 id="memory-heading">{lang === 'ru' ? 'Оперативная память' : 'Memory'}</h2><label htmlFor="memory-mb">{lang === 'ru' ? 'ОЗУ для Minecraft' : 'RAM for Minecraft'}</label><select id="memory-mb" value={memory?.memoryMb ?? ''} disabled={!memory || memorySaving || busy || !status || status.gameRunning || status.preparingNeoForge || status.preparingVanilla || status.installing || status.modSwitching} onChange={event => void changeMemory(Number(event.target.value))}>{!memory && <option value="">…</option>}{memory && Array.from({ length: (memory.maxMemoryMb - memory.minMemoryMb) / 512 + 1 }, (_, index) => memory.minMemoryMb + index * 512).map(value => <option key={value} value={value}>{value / 1024} {lang === 'ru' ? 'ГБ' : 'GB'}</option>)}</select><p>{memory && (lang === 'ru' ? `На компьютере ${(memory.totalMemoryMb / 1024).toFixed(1)} ГБ · для игры доступно до ${memory.maxMemoryMb / 1024} ГБ. Рекомендуется 3–4 ГБ для этой сборки, если хватает памяти.` : `System RAM: ${(memory.totalMemoryMb / 1024).toFixed(1)} GB · up to ${memory.maxMemoryMb / 1024} GB for the game. 3–4 GB is recommended for this modpack if available.`)}</p><p role="status">{memoryMessage}</p></section>

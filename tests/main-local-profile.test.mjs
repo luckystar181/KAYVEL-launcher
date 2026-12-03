@@ -493,6 +493,39 @@ test('retry passes only the explicit recovery option and never launches after su
   assert.equal(main.invoke('kayvel:status').gameRunning, false);
 });
 
+for (const scenario of ['stable', 'failure', 'test-channel']) test('retry migrates personal data after preparation without launching Minecraft: ' + scenario, async () => {
+  const order = [];
+  const main = await isolatedMain({ activateRelease: true, testChannel: scenario === 'test-channel', nickname: 'LocalPlayer', overrides: {
+    ...preparedModules(async () => { order.push('prepare'); }),
+    'node:fs': { mkdirSync: () => {}, existsSync: path => path.endsWith(join('.preparation', 'ready.json')) || path.endsWith(join('instances', 'fixture')), lstatSync: missingEntry },
+    './instance-migration.js': { migrateLegacyInstance: async () => { order.push('migration'); if (scenario === 'failure') throw new Error('personal data conflict'); } }
+  } });
+  const result = await main.invoke('kayvel:retry-download', 'ru');
+  assert.equal(result.ok, scenario !== 'failure');
+  assert.deepEqual(order, scenario === 'test-channel' ? ['prepare'] : ['prepare', 'migration']);
+  if (scenario === 'failure') assert.match(result.message, /Перенос настроек, миров и карт NF252: personal data conflict/);
+  assert.equal(main.invoke('kayvel:status').gameRunning, false);
+  assert.equal(main.invoke('kayvel:status').preparingNeoForge, false);
+});
+
+for (const channel of ['kayvel:download-and-play', 'kayvel:retry-download']) test('cancellation during personal data migration prevents launch: ' + channel, async () => {
+  const entered = deferred(), finish = deferred();
+  const main = await isolatedMain({ activateRelease: true, nickname: 'LocalPlayer', overrides: {
+    ...preparedModules(async () => {}),
+    './instance-migration.js': { migrateLegacyInstance: async () => { entered.resolve(); await finish.promise; } }
+  } });
+  const pending = main.invoke(channel, 'ru');
+  await entered.promise;
+  assert.equal(main.invoke('kayvel:status').preparingNeoForge, true);
+  assert.equal(main.invoke('kayvel:cancel-download').ok, true);
+  finish.resolve();
+  assert.equal((await pending).ok, false);
+  const status = main.invoke('kayvel:status');
+  assert.equal(status.downloadActive, false);
+  assert.equal(status.preparingNeoForge, false);
+  assert.equal(status.gameRunning, false);
+});
+
 test('retry errors clear busy and cancellation state without starting another attempt', async () => {
   let calls = 0;
   const main = await isolatedMain({ activateRelease: true, nickname: 'LocalPlayer', overrides: preparedModules(async () => {
@@ -514,13 +547,14 @@ test('direct launch still performs final verification and releases its lock on f
     confirm: async () => { order.push('confirm'); return { response: 1 }; },
     overrides: {
       ...preparedModules(async () => { order.push('prepare'); }, { verifyPreparation: async () => { order.push('verify'); throw new Error('fixture changed files'); } }),
+      './instance-migration.js': { migrateLegacyInstance: async () => { order.push('migration'); } },
       './installer.js': { acquireGameDirectoryLock: async () => { order.push('lock'); return async () => { order.push('unlock'); }; } }
     }
   });
   const result = await main.invoke('kayvel:download-and-play', 'ru');
   assert.equal(result.ok, false);
   assert.match(result.message, /changed files/);
-  assert.deepEqual(order, ['prepare', 'lock', 'verify', 'unlock']);
+  assert.deepEqual(order, ['prepare', 'migration', 'migration', 'lock', 'verify', 'unlock']);
   assert.equal(main.invoke('kayvel:status').preparingNeoForge, false);
   assert.equal(main.invoke('kayvel:status').gameRunning, false);
   assert.equal(main.invoke('kayvel:status').preparationProgress.stage, 'error');

@@ -38,7 +38,7 @@ test('NF252 migration copies personal data and completed defaults, preserves ori
   applyGameDefaults(f.source);
   const options = 'version:3955\nlang:en_us\nresourcePacks:["vanilla"]\nrenderDistance:7\nkey_key.freecam.toggle:key.keyboard.j\n';
   await writeFile(join(f.source, 'options.txt'), options);
-  const paths = ['saves/World/level.dat', 'config/personal.toml', 'defaultconfigs/world.toml', 'screenshots/image.png', 'resourcepacks/personal.zip', 'schematics/my.nbt', 'xaero/map/data.bin'];
+  const paths = ['saves/World/level.dat', 'config/personal.toml', 'config/xaerominimap.txt', 'defaultconfigs/world.toml', 'screenshots/image.png', 'resourcepacks/personal.zip', 'schematics/my.nbt', 'xaero/map/data.bin', 'xaero/minimap/Multiplayer_example/dim%0/points.txt', 'XaeroWorldMap/Multiplayer_example/DIM0/region.zip', 'XaeroWaypoints/Multiplayer_example/dim%0/points.txt', 'XaeroWaypoints_BACKUP240807/points.txt', 'optionsof.txt', 'optionsshaders.txt'];
   for (const path of paths) await put(f.source, path, 'fictional personal ' + path);
   await mkdir(join(f.source, 'saves/empty'), { recursive: true });
   for (const path of ['mods/old.jar', 'kubejs/server_scripts/old.js', 'libraries/old.jar', '.preparation/ready.json', 'resourcepacks/managed.zip']) await put(f.source, path, 'old managed');
@@ -61,6 +61,8 @@ test('NF252 migration copies personal data and completed defaults, preserves ori
   assert.equal(await readFile(join(f.userData, 'local-profile.json'), 'utf8'), 'fictional profile');
   const done = JSON.parse(await readFile(join(f.root, '.kayvel/nf252-migrated.json'), 'utf8'));
   assert.equal(await readFile(join(f.root, done.backup, 'files/options.txt'), 'utf8'), options);
+  for (const path of [...paths, 'servers.dat']) assert.deepEqual(await readFile(join(f.root, done.backup, 'files', path)), await readFile(join(f.source, path)));
+  assert.deepEqual(await readFile(join(f.root, 'servers.dat')), await readFile(join(f.source, 'servers.dat')));
   await writeFile(join(f.root, 'options.txt'), 'later player choice');
   await migrateLegacyInstance(f.userData, f.key, () => {}, { stopped: async () => assert.fail('completed migration must not inspect processes') });
   assert.equal(await readFile(join(f.root, 'options.txt'), 'utf8'), 'later player choice');

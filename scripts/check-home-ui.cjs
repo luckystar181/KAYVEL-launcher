@@ -68,6 +68,14 @@ app.whenReady().then(async () => {
         await window.webContents.executeJavaScript(`const select = document.querySelector('#language'); select.value = 'en'; select.dispatchEvent(new Event('change', { bubbles: true }));`);
         await window.webContents.executeJavaScript(`document.querySelector('.text-button').click()`);
       }
+      await window.webContents.executeJavaScript(`document.querySelector('.settings').click()`);
+      const settingsText = await window.webContents.executeJavaScript(`document.querySelector('.path-block').textContent`);
+      assert.match(settingsText, /options\.txt/);
+      assert.match(settingsText, /Xaero/);
+      assert.doesNotMatch(settingsText, /не переносятся автоматически|not (?:imported|migrated) automatically/);
+      await window.webContents.executeJavaScript(`document.querySelector('.text-button').click()`);
+      const homeText = await window.webContents.executeJavaScript(`document.querySelector('main').textContent`);
+      assert.doesNotMatch(homeText, /ТЕСТ NF|NF21\.1\.268 TEST/);
       for (const [width, height] of [[1440, 820], [1100, 720], [800, 600]]) {
         window.setContentSize(width, height);
         await window.webContents.executeJavaScript(`document.querySelector('.hero').scrollTop = 0`);

@@ -47,6 +47,12 @@ test('home keeps a single-column brand and update details collapsed without hidi
   assert.doesNotMatch(source, /brand-diamond|Java → Minecraft → NeoForge/);
 });
 
+test('stable home has no test-channel banner and describes personal data migration in both languages', () => {
+  assert.doesNotMatch(source, /ТЕСТ NF|NF21\.1\.268 TEST|не переносятся автоматически|not (?:imported|migrated) automatically/);
+  assert.match(source, /pathHint: 'NeoForge 21\.1\.268\. После подготовки сборки.*options\.txt, конфиги, миры, карты и точки Xaero/);
+  assert.match(source, /pathHint: 'NeoForge 21\.1\.268\. Once the modpack is prepared, options\.txt, configs, worlds, Xaero maps and waypoints/);
+});
+
 test('both footer translations match the packaged launcher version', async () => {
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.ok(source.includes(`version: 'Версия лаунчера ${version} · v3S'`));

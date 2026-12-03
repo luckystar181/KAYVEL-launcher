@@ -398,6 +398,11 @@ async function downloadAndPlay(language: unknown, retry = false) {
       phase = 'Подготовка экземпляра';
       await prepareInstance(app.getPath('userData'), manifestUrl, MANIFEST_PUBLIC_KEY_PEM, reportPreparation, undefined, expectedManifest, { retry });
       checkDownloadCancelled();
+      if (!TEST_CHANNEL) {
+        phase = 'Перенос настроек, миров и карт NF252';
+        await migrateLegacyInstance(app.getPath('userData'), MANIFEST_PUBLIC_KEY_PEM, reportPreparation);
+        checkDownloadCancelled();
+      }
     });
     if (controller.signal.aborted) return { ok: false, message: cancellationMessage };
     if (retry) return { ok: true, message: 'Повторная загрузка завершена. Нажмите «Играть» для запуска.' };

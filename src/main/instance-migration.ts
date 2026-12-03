@@ -98,7 +98,7 @@ export async function migrateLegacyInstance(userData: string, publicKey: string,
     const signed = await getInstalledManifest(join(root, '.kayvel'), publicKey);
     if (!signed) throw fail();
     const managed = new Set(signed.manifest.files.map(file => file.path.toLowerCase()));
-    stageProgress(report, 'verify', 'Сохранение настроек и миров NF252; старый экземпляр остаётся резервной копией');
+    stageProgress(report, 'verify', 'Сохранение options.txt, конфигов, миров, карт и точек Xaero из NF252; старые данные остаются на месте');
     let plan: Plan;
     if (pending) plan = validatePlan(await json(root, journal), managed);
     else {
