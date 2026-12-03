@@ -19,19 +19,22 @@ const missingEntry = () => { throw Object.assign(new Error('missing'), { code: '
 const fixtureCandidate = { manifest: { buildVersion: 'v0.2.2-v3S' }, bytes: Buffer.from('fixture'), signature: 'fixture' };
 
 test('published local-profile release is configured without the historical Core release', async () => {
-  assert.equal(RELEASE_MANIFEST_URL, 'https://github.com/luckystar181/KAYVEL-mods/releases/download/v0.2.0-v3S/manifest.json');
+  assert.equal(RELEASE_MANIFEST_URL, 'https://github.com/luckystar181/KAYVEL-mods/releases/download/v0.2.10-v3S/manifest.json');
   assert.equal(createPublicKey(MANIFEST_PUBLIC_KEY_PEM).asymmetricKeyType, 'ed25519');
   const source = await readFile(new URL('../dist/main/main.js', import.meta.url), 'utf8');
   assert.ok(source.includes('const localProfileReleaseReady = true;'));
 });
 
-async function isolatedMain({ activateRelease = false, nickname = '', overrides = {}, confirm, openPath = async () => '', openExternal = () => assert.fail('Unexpected external browser'), openInstaller = () => assert.fail('Unexpected installer process') } = {}) {
+async function isolatedMain({ activateRelease = false, testChannel = false, nickname = '', overrides = {}, confirm, openPath = async () => '', openExternal = () => assert.fail('Unexpected external browser'), openInstaller = () => assert.fail('Unexpected installer process') } = {}) {
   const handlers = new Map();
   const sent = [];
   const sender = { setWindowOpenHandler() {}, on() {}, send: (...args) => sent.push(args) };
   const event = { sender };
   const profile = { nickname };
-  const root = join('fictional-profile', 'launcher');
+  const appData = join('fictional-profile', 'appData');
+  const root = testChannel ? join(appData, 'kayvel-launcher-nf268-test') : join('fictional-profile', 'launcher');
+  const isolationEvents = [];
+  let configuredRoot = join('fictional-profile', 'launcher');
   let ready;
   let quits = 0;
   const modules = {
@@ -39,7 +42,7 @@ async function isolatedMain({ activateRelease = false, nickname = '', overrides 
     './download-session.js': { ...downloadSession, configureDownloadRequest() {} },
     electron: {
       shell: { openPath, openExternal },
-      app: { getVersion: () => '0.2.7', getPath: () => root, quit: () => { quits++; }, whenReady: () => ({ then(callback) { ready = callback; } }), on() {} },
+      app: { getVersion: () => '0.2.7', getPath: name => name === 'appData' ? appData : configuredRoot, setPath: (name, path) => { assert.equal(name, 'userData'); configuredRoot = path; isolationEvents.push(['setPath', path]); }, quit: () => { quits++; }, whenReady: () => ({ then(callback) { ready = callback; } }), on() {} },
       BrowserWindow: class {
         webContents = sender;
         on() {}
@@ -51,7 +54,7 @@ async function isolatedMain({ activateRelease = false, nickname = '', overrides 
       session: { fromPartition: () => ({ setPermissionRequestHandler() {}, fetch: () => assert.fail('No live network in VM') }), defaultSession: { setPermissionRequestHandler() {}, webRequest: { onHeadersReceived() {} } } },
       screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 820 } }) }
     },
-    'node:fs': { existsSync: () => false, lstatSync: missingEntry },
+    'node:fs': { existsSync: () => false, lstatSync: missingEntry, mkdirSync: (path, options) => { assert.equal(options.recursive, true); isolationEvents.push(['mkdir', path]); } },
     'node:path': { join },
     'node:url': { fileURLToPath },
     './installer.js': { getInstalledManifest: async () => undefined },
@@ -59,10 +62,10 @@ async function isolatedMain({ activateRelease = false, nickname = '', overrides 
     './modpack-update.js': { updateModpack: () => assert.fail('Unexpected modpack update') },
     './mod-switches.js': {},
     './game-process.js': {},
-    './release.js': { MANIFEST_PUBLIC_KEY_PEM: 'fictional-public-key', RELEASE_MANIFEST_URL: activateRelease ? 'https://github.com/example/kayvel/releases/download/fixture/manifest.json' : '' },
+    './release.js': { TEST_CHANNEL: testChannel, TEST_USER_DATA_NAME: 'kayvel-launcher-nf268-test', MANIFEST_PUBLIC_KEY_PEM: 'fictional-public-key', RELEASE_MANIFEST_URL: activateRelease ? 'https://github.com/example/kayvel/releases/download/fixture/manifest.json' : '' },
     './java-runtime.js': { availableJava21: () => assert.fail('Status polling must not execute Java probes') },
     './vanilla.js': { VANILLA_VERSION: '1.21.1', validateNickname: value => { if (!/^[A-Za-z0-9_]{3,16}$/.test(value)) throw new Error('Invalid fixture nickname'); return value; } },
-    './neoforge.js': { NEOFORGE_VERSION: '21.1.252', neoForgeReady: () => false },
+    './neoforge.js': { NEOFORGE_VERSION: '21.1.268', neoForgeReady: () => false },
     './game-launch-policy.js': {},
     './memory-settings.js': { createMemorySettingsStore: () => {
       let memoryMb = 6144;
@@ -72,6 +75,7 @@ async function isolatedMain({ activateRelease = false, nickname = '', overrides 
     './game-preparation.js': { gamePreparationUnavailable: () => ({ ok: false, message: 'Preparation disabled' }) },
     './local-profile.js': { createLocalProfileStore: path => {
       assert.equal(path, root);
+      isolationEvents.push(['profile', path]);
       return {
         read: () => ({ ...profile }),
         saveNickname: nickname => { profile.nickname = nickname; return { ...profile }; }
@@ -79,7 +83,7 @@ async function isolatedMain({ activateRelease = false, nickname = '', overrides 
     } },
     './game-defaults.js': { applyGameDefaults: () => assert.fail('Unexpected game defaults application') },
     './game-best.js': { createGameBestStore: () => ({ read: () => 0, save: score => score }) },
-    './prepare-instance.js': { instancePath: path => join(path, 'instances', 'kayvel-1.21.1-neoforge-21.1.252-v3S') },
+    './prepare-instance.js': { instancePath: path => join(path, 'instances', 'kayvel-1.21.1-neoforge-21.1.268-v3S') },
     './prepare-ffmpeg.js': { prepareFFmpeg: async () => {} },
     './launcher-update.js': { compareLauncherVersions: (a, b) => a.localeCompare(b), discoverLauncher: async () => { throw new Error('No live launcher channel in VM'); }, stageLauncherUpdate: () => assert.fail('Unexpected launcher installer') },
     './installer-handoff.js': { openUpdateInstaller: openInstaller },
@@ -103,8 +107,19 @@ async function isolatedMain({ activateRelease = false, nickname = '', overrides 
     }
   });
   await ready();
-  return { handlers, event, sent, quits: () => quits, invoke: (channel, ...args) => handlers.get(channel)(event, ...args) };
+  return { handlers, event, sent, isolationEvents, root, quits: () => quits, invoke: (channel, ...args) => handlers.get(channel)(event, ...args) };
 }
+
+test('NF268 test channel selects separate userData before opening profile and disables stable self-update', async () => {
+  const main = await isolatedMain({ testChannel: true });
+  assert.deepEqual(main.isolationEvents.map(event => event[0]), ['mkdir', 'setPath', 'profile']);
+  assert.ok(main.isolationEvents.every(event => event[1] === main.root));
+  const result = await main.invoke('kayvel:launcher-check');
+  assert.equal(result.state, 'unavailable');
+  assert.equal(main.invoke('kayvel:status').launcherUpdate.state, 'unavailable');
+  assert.equal((await main.invoke('kayvel:launcher-update', 'ru')).ok, false);
+  assert.equal(main.quits(), 0);
+});
 
 test('server skin guide opens only fixed documentation and hosting links for the trusted renderer', async () => {
   const opened = [];
@@ -347,7 +362,7 @@ function preparedModules(prepareInstance, extra = {}) {
       preparedJava: () => { assert.fail('Java after a declined launch'); },
       ...extra
     },
-    './neoforge.js': { NEOFORGE_VERSION: '21.1.252', neoForgeReady: () => true, launchNeoForge: () => assert.fail('Real games are never launched by this test') }
+    './neoforge.js': { NEOFORGE_VERSION: '21.1.268', neoForgeReady: () => true, launchNeoForge: () => assert.fail('Real games are never launched by this test') }
   };
 }
 

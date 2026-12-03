@@ -131,6 +131,10 @@ test('key defaults assign X/C, clear conflicts including modifiers, and preserve
 test('fresh key defaults, missing terminal newline and duplicate target bindings are handled', () => {
   const next = defaultKeyBindings(null).toString();
   assert.ok(next.includes('key_key.sable_player_ragdoll.ragdoll:key.keyboard.x\n'));
+  assert.ok(next.includes('version:3955\n'));
+  assert.ok(next.includes('file/KAYVEL-Veil-GLSL430-TEST.zip'));
+  const previous = Buffer.from('version:3955\nresourcePacks:["vanilla","file/personal.zip"]\nlang:en_us\n');
+  assert.ok(defaultKeyBindings(previous).toString().startsWith(previous.toString()));
   assert.ok(next.includes('key_key.freecam.toggle:key.keyboard.c\n'));
   assert.ok(defaultKeyBindings(Buffer.from('music:0')).toString().startsWith('music:0\n'));
   const duplicates = defaultKeyBindings(Buffer.from('key_key.freecam.toggle:key.keyboard.r\nkey_key.freecam.toggle:key.keyboard.j\n')).toString();

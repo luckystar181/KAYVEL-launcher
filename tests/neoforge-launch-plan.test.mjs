@@ -15,7 +15,7 @@ test('real xmcl argument generation expands pinned NeoForge library and module p
   t.mock.method(globalThis, 'fetch', () => assert.fail('Argument generation must not request network'));
   const root = join(process.cwd(), 'fictional instance never created');
   const version = {
-    id: 'neoforge-21.1.252', minecraftVersion: '1.21.1', assets: '17', type: 'release', libraries: [],
+    id: 'neoforge-21.1.268', minecraftVersion: '1.21.1', assets: '17', type: 'release', libraries: [],
     mainClass: 'cpw.mods.bootstraplauncher.BootstrapLauncher',
     arguments: {
       jvm: ['-cp', '${classpath}', '-Djava.net.preferIPv6Addresses=system', '-DignoreList=client-extra,${version_name}.jar',
@@ -23,7 +23,7 @@ test('real xmcl argument generation expands pinned NeoForge library and module p
         modulePaths.map(path => '${library_directory}/' + path).join('${classpath_separator}'),
         '--add-modules', 'ALL-MODULE-PATH'],
       game: ['--username', '${auth_player_name}', '--accessToken', '${auth_access_token}',
-        '--gameDir', '${game_directory}', '--fml.neoForgeVersion', '21.1.252', '--fml.fmlVersion', '4.0.44',
+        '--gameDir', '${game_directory}', '--fml.neoForgeVersion', '21.1.268', '--fml.fmlVersion', '4.0.44',
         '--fml.mcVersion', '1.21.1', '--fml.neoFormVersion', '20240808.144430', '--launchTarget', 'forgeclient']
     }
   };

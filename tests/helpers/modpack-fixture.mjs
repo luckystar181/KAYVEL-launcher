@@ -14,15 +14,15 @@ export const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' });
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 export const optionalMod = 'mods/iris-neoforge-1.8.14-beta.1+mc1.21.1.jar';
 const required = ['versions/1.21.1/1.21.1.json', 'versions/1.21.1/1.21.1.jar',
-  'versions/neoforge-21.1.252/neoforge-21.1.252.json',
-  'libraries/net/neoforged/neoforge/21.1.252/neoforge-21.1.252-client.jar',
-  'libraries/net/neoforged/neoforge/21.1.252/neoforge-21.1.252-universal.jar',
+  'versions/neoforge-21.1.268/neoforge-21.1.268.json',
+  'libraries/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-client.jar',
+  'libraries/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-universal.jar',
   'libraries/net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-srg.jar',
   'libraries/net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-extra.jar', '.kayvel-neoforge-ready'];
 
 export function signedPack(version = 'v0.2.0-v3S', files = { 'mods/fixture.jar': 'old fictional mod, never executed' }, transform = value => value) {
   const payloads = new Map();
-  const manifest = transform({ schemaVersion: 1, buildVersion: version, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252',
+  const manifest = transform({ schemaVersion: 1, buildVersion: version, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268',
     files: Object.entries(files).map(([path, text], index) => {
       const payload = Buffer.from(text);
       const url = pinnedUrl.replace('v0.2.0-v3S/manifest.json', `${version}/file-${index}.bin`);

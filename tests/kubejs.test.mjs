@@ -25,7 +25,7 @@ const url = 'https://github.com/example/kayvel/releases/download/test2/manifest.
 const content = Buffer.from('{"enabled":true,"port":61423,"auth":"fictional-test-value"}\r\n');
 const file = path => ({ path, size: content.length, sha256: createHash('sha256').update(content).digest('hex'), url: url.replace('manifest.json', 'fixture.json') });
 function signed(files) {
-  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: 'test2', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252', files }));
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: 'test2', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268', files }));
   return { bytes, signature: sign(null, bytes, privateKey).toString('base64') };
 }
 async function fixture(t) {
@@ -47,7 +47,7 @@ function downloads(t, release, asset = () => content) {
 }
 
 test('v3S targets a separate instance instead of reusing v1 or v2', () => {
-  assert.equal(INSTANCE_FOLDER, 'kayvel-1.21.1-neoforge-21.1.252-v3S');
+  assert.equal(INSTANCE_FOLDER, 'kayvel-1.21.1-neoforge-21.1.268-v3S');
   assert.equal(instancePath('profile'), join('profile', 'instances', INSTANCE_FOLDER));
 });
 

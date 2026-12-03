@@ -52,7 +52,7 @@ for (const phase of ['after-first-link', 'before-marker-unlink']) {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
     const manifest = {
-      schemaVersion: 1, buildVersion: 'v1', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252',
+      schemaVersion: 1, buildVersion: 'v1', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268',
       files: files.map(file => ({ path: file.path, size: file.content.length, sha256: sha256(file.content), url: file.url }))
     };
     const bytes = Buffer.from(JSON.stringify(manifest));

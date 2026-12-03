@@ -1,7 +1,7 @@
 import { cancellationMessage, cancelDownload, checkDownloadCancelled, configureDownloadRequest, withDownloadSignal } from './download-session.js';
 import { createChromiumDownloadRequest } from './chromium-download.js';
 import { app, BrowserWindow, dialog, ipcMain, net, session, screen, shell } from 'electron';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireGameDirectoryLock, getInstalledManifest } from './installer.js';
@@ -9,7 +9,7 @@ import { compareModpackVersions, discoverModpack, modpackReleaseUrl, type Modpac
 import { updateModpack } from './modpack-update.js';
 import { readModSwitches, setModEnabled } from './mod-switches.js';
 import { createGameExitReporter, watchLockedGame } from './game-process.js';
-import { MANIFEST_PUBLIC_KEY_PEM, RELEASE_MANIFEST_URL } from './release.js';
+import { MANIFEST_PUBLIC_KEY_PEM, RELEASE_MANIFEST_URL, TEST_CHANNEL, TEST_USER_DATA_NAME } from './release.js';
 import { launchVanilla, validateNickname, VANILLA_VERSION } from './vanilla.js';
 import { launchNeoForge, neoForgeReady, NEOFORGE_VERSION } from './neoforge.js';
 import { requireAvailableJava21 } from './game-launch-policy.js';
@@ -25,6 +25,12 @@ import { openUpdateInstaller } from './installer-handoff.js';
 import { assertRecoveryProcessesStopped } from './lock-processes.js';
 import type { LauncherUpdateStatus } from './launcher-update-status.js';
 import { stageProgress, type PreparationProgress } from './preparation-progress.js';
+
+if (TEST_CHANNEL) {
+  const testUserData = join(app.getPath('appData'), TEST_USER_DATA_NAME);
+  mkdirSync(testUserData, { recursive: true });
+  app.setPath('userData', testUserData);
+}
 
 let window: BrowserWindow | null = null;
 let installing = false;
@@ -125,7 +131,7 @@ async function checkModpackUpdate(): Promise<ModpackUpdateStatus> {
   try {
     if (!localProfileReleaseReady || !RELEASE_MANIFEST_URL || !MANIFEST_PUBLIC_KEY_PEM) throw new Error('Канал обновлений не настроен.');
     if (updateIncomplete()) throw new Error('Предыдущее обновление не завершено. Сохраните резервную копию в .kayvel/updates для восстановления.');
-    const candidate = await discoverModpack(RELEASE_MANIFEST_URL, MANIFEST_PUBLIC_KEY_PEM);
+    const candidate = await discoverModpack(RELEASE_MANIFEST_URL, MANIFEST_PUBLIC_KEY_PEM, TEST_CHANNEL);
     const installed = await getInstalledManifest(join(neoforgePath(), '.kayvel'), MANIFEST_PUBLIC_KEY_PEM);
     if (operationBusy()) throw new Error('Другая операция выполняется. Повторите проверку после её завершения.');
     let state: ModpackUpdateStatus['state'] = 'not-installed';
@@ -172,6 +178,11 @@ let launcherCandidate: SignedLauncher | null = null;
 let launcherUpdate: LauncherUpdateStatus = { state: 'unchecked', installedVersion: app.getVersion(), latestVersion: null, message: '' };
 ipcMain.handle('kayvel:launcher-check', async event => {
   if (!trusted(event)) throw new Error('Untrusted renderer');
+  if (TEST_CHANNEL) {
+    launcherCandidate = null;
+    launcherUpdate = { state: 'unavailable', installedVersion: app.getVersion(), latestVersion: null, message: 'Тестовый лаунчер изолирован от стабильного канала. Новые тестовые версии устанавливаются отдельно.' };
+    return { ...launcherUpdate };
+  }
   if (operationBusy() || launcherUpdate.state === 'checking') return { ...launcherUpdate };
   launcherCandidate = null;
   launcherUpdate = { ...launcherUpdate, state: 'checking', message: '' };
@@ -193,6 +204,7 @@ ipcMain.handle('kayvel:launcher-check', async event => {
 });
 ipcMain.handle('kayvel:launcher-update', async (event, language: unknown) => {
   if (!trusted(event)) return { ok: false, message: 'Недоступно.' };
+  if (TEST_CHANNEL) return { ok: false, message: 'Автообновление тестового лаунчера отключено.' };
   if (operationBusy()) return { ok: false, message: 'Игра или другая операция уже выполняется.' };
   if (!launcherCandidate || launcherUpdate.state !== 'available' || !window) return { ok: false, message: 'Сначала проверьте обновления лаунчера.' };
   installing = true;
@@ -378,7 +390,7 @@ async function downloadAndPlay(language: unknown, retry = false) {
       if (!existsSync(neoforgePath()) || retry) {
         phase = 'Проверка доступной сборки';
         stageProgress(reportPreparation, 'discovery', phase);
-        const latest = await discoverModpack(RELEASE_MANIFEST_URL, MANIFEST_PUBLIC_KEY_PEM);
+        const latest = await discoverModpack(RELEASE_MANIFEST_URL, MANIFEST_PUBLIC_KEY_PEM, TEST_CHANNEL);
         manifestUrl = modpackReleaseUrl(RELEASE_MANIFEST_URL, latest.manifest.buildVersion);
         expectedManifest = latest.bytes;
       }

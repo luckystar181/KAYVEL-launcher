@@ -13,7 +13,7 @@ import { checkDownloadCancelled } from './download-session.js';
 import { prepareFFmpeg } from './prepare-ffmpeg.js';
 import { backupIncompletePreparation } from './preparation-recovery.js';
 
-export const INSTANCE_FOLDER = 'kayvel-1.21.1-neoforge-21.1.252-v3S';
+export const INSTANCE_FOLDER = 'kayvel-1.21.1-neoforge-21.1.268-v3S';
 const incompletePath = '.preparation/incomplete.json';
 const readyPath = '.preparation/ready.json';
 export const instancePath = (userData: string) => join(userData, 'instances', INSTANCE_FOLDER);
@@ -64,7 +64,7 @@ async function verifyPreparedFiles(root: string, publicKey: string, report: Repo
     report({ stage: 'verify', file: file.path, received: 0, total: null, completedFiles: ++completedFiles, totalFiles: record.files.length });
   }
   for (const required of ['versions/1.21.1/1.21.1.json', 'versions/1.21.1/1.21.1.jar',
-    'versions/neoforge-21.1.252/neoforge-21.1.252.json',
+    'versions/neoforge-21.1.268/neoforge-21.1.268.json',
     ...NEOFORGE_RUNTIME_FILES, '.kayvel-neoforge-ready']) {
     if (!seen.has(required)) throw new Error('В записи подготовки отсутствует обязательный файл: ' + required);
   }

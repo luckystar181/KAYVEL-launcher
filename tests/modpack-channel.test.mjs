@@ -62,6 +62,22 @@ test('channel preserves download bounds and does not retry network failures', as
   assert.equal(calls, 1);
 });
 
+test('pinned prerelease discovery never requests Latest and retains signature verification', async t => {
+  const pack = signedPack('v0.2.1-v3S');
+  const pinned = modpackReleaseUrl(pinnedUrl, pack.manifest.buildVersion);
+  const calls = mockDownloads(t, pack);
+  const result = await discoverModpack(pinned, publicKey, true);
+  assert.deepEqual(result.bytes, pack.bytes);
+  assert.deepEqual(calls, [pinned, pinned + '.sig']);
+});
+
+test('pinned prerelease refuses a different version before requesting signature or payload', async t => {
+  const pack = signedPack('v0.2.1-v3S');
+  const calls = mockDownloads(t, pack, url => url === pinnedUrl ? new Response(pack.bytes) : undefined);
+  await assert.rejects(discoverModpack(pinnedUrl, publicKey, true), /закреплённый выпуск/);
+  assert.deepEqual(calls, [pinnedUrl]);
+});
+
 test('candidate validation ignores caller-supplied parsed manifest and verifies actual signed bytes', () => {
   const pack = signedPack('v0.2.1-v3S');
   pack.manifest.buildVersion = 'v99.0.0-v3S';

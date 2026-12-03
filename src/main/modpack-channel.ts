@@ -25,10 +25,10 @@ export function modpackReleaseUrl(pinnedUrl: string, version: string): string {
   return `https://github.com${match[1]}/releases/download/${version}/manifest.json`;
 }
 
-export async function discoverModpack(pinnedUrl: string, publicKey: string): Promise<SignedModpack> {
+export async function discoverModpack(pinnedUrl: string, publicKey: string, pinned = false): Promise<SignedModpack> {
   const canonical = modpackReleaseUrl(pinnedUrl, 'v0.0.0-v3S');
   const prefix = canonical.split('/releases/download/')[0];
-  const latest = `${prefix}/releases/latest/download/manifest.json`;
+  const latest = pinned ? releaseDownloadUrl(pinnedUrl) : `${prefix}/releases/latest/download/manifest.json`;
   const download = async (url: string, limit: number) => withTrustedDownload(url, value => {
     const parsed = new URL(value);
     if (parsed.href === latest || parsed.href === latest + '.sig') return parsed.href;
@@ -43,6 +43,7 @@ export async function discoverModpack(pinnedUrl: string, publicKey: string): Pro
   const bytes = await download(latest, 1_000_000);
   const untrusted = JSON.parse(bytes.toString('utf8')) as { buildVersion?: unknown };
   if (typeof untrusted?.buildVersion !== 'string') throw new Error('Неверная версия обновления.');
+  if (pinned && modpackReleaseUrl(pinnedUrl, untrusted.buildVersion) !== pinnedUrl) throw new Error('Тестовый канал принимает только закреплённый выпуск.');
   // The signature is fetched by immutable tag, not "latest", which could move between requests.
   const url = modpackReleaseUrl(pinnedUrl, untrusted.buildVersion);
   const signature = (await download(url + '.sig', 1024)).toString('utf8');

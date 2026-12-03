@@ -117,7 +117,7 @@ export async function prepareGithubRelease({ source, repo, tag, privateKeyPath, 
     path: file.path, size: file.size, sha256: '0'.repeat(64),
     url: `${baseUrl}kayvel-${String(index + 1).padStart(4, '0')}${extname(file.path)}`
   }));
-  const previewBytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: tag, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252', files: preview }));
+  const previewBytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: tag, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268', files: preview }));
   verifyManifest(previewBytes, sign(null, previewBytes, privateKey).toString('base64'), publicPem);
   const targetPath = resolve(output);
   const parent = await realpath(dirname(targetPath));
@@ -145,7 +145,7 @@ export async function prepareGithubRelease({ source, repo, tag, privateKeyPath, 
     }
     manifestFiles.push({ path: file.path, size: copied.size, sha256: await hashFile(destination), url: baseUrl + name });
   }
-  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: tag, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252', files: manifestFiles }, null, 2) + '\n');
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: tag, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268', files: manifestFiles }, null, 2) + '\n');
   const signature = sign(null, bytes, privateKey).toString('base64');
   verifyManifest(bytes, signature, publicPem);
   await writeFile(join(assets, 'manifest.json'), bytes, { flag: 'wx' });

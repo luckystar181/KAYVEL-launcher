@@ -13,15 +13,15 @@ import { cancelDownload, withDownloadSignal } from '../dist/main/download-sessio
 const temporary = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Temp', 'opencode') : process.cwd();
 const url = 'https://github.com/example/kayvel/releases/download/fixture/manifest.json';
 const required = ['versions/1.21.1/1.21.1.json', 'versions/1.21.1/1.21.1.jar',
-  'versions/neoforge-21.1.252/neoforge-21.1.252.json',
-  'libraries/net/neoforged/neoforge/21.1.252/neoforge-21.1.252-client.jar',
-  'libraries/net/neoforged/neoforge/21.1.252/neoforge-21.1.252-universal.jar',
+  'versions/neoforge-21.1.268/neoforge-21.1.268.json',
+  'libraries/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-client.jar',
+  'libraries/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-universal.jar',
   'libraries/net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-srg.jar',
   'libraries/net/minecraft/client/1.21.1-20240808.144430/client-1.21.1-20240808.144430-extra.jar', '.kayvel-neoforge-ready'];
 const payload = Buffer.from('fictional mod, never executed');
 const keys = generateKeyPairSync('ed25519');
 const publicKey = keys.publicKey.export({ type: 'spki', format: 'pem' });
-const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: 'fixture', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252',
+const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion: 'fixture', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268',
   files: [{ path: 'mods/fixture.jar', size: payload.length, sha256: createHash('sha256').update(payload).digest('hex'), url: url.replace('manifest.json', 'fixture.jar') }] }));
 const signature = sign(null, bytes, keys.privateKey).toString('base64');
 async function workspace(t) {

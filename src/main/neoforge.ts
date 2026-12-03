@@ -8,10 +8,10 @@ import { installVanilla, offlineUUID, validateNickname, VANILLA_VERSION } from '
 import { memoryLaunchOptions } from './memory-settings.js';
 import { assertGamePreparationAllowed } from './game-preparation.js';
 
-export const NEOFORGE_VERSION = '21.1.252';
+export const NEOFORGE_VERSION = '21.1.268';
 export const NEOFORGE_PROFILE = `neoforge-${NEOFORGE_VERSION}`;
 const INSTALLER_URL = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${NEOFORGE_VERSION}/${NEOFORGE_PROFILE}-installer.jar`;
-const INSTALLER_SHA256 = 'd0345e2a104ce4633065f572310ba6e0dd428bb6a73364cf0c2443ed9f8950ad';
+const INSTALLER_SHA256 = '6e9da1f350ab34b303ebdec2d446389bd176632d84b61f7ba52eb5a80086c8ff';
 
 async function sha256File(path: string): Promise<string> {
   const hash = createHash('sha256');

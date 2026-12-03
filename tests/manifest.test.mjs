@@ -14,7 +14,7 @@ const sha256 = createHash('sha256').update(content).digest('hex');
 const url = 'https://github.com/example/kayvel/releases/download/v1/mod.jar';
 const manifestUrl = 'https://github.com/example/kayvel/releases/download/v1/manifest.json';
 function signed(files = [{ path: 'mods/mod.jar', size: content.length, sha256, url }], buildVersion = 'v1') {
-  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252', files }));
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, buildVersion, minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268', files }));
   return { bytes, signature: sign(null, bytes, privateKey).toString('base64') };
 }
 

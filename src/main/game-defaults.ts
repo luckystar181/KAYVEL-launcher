@@ -16,7 +16,7 @@ const conflictingDefaults = [
 ];
 
 export function defaultKeyBindings(previous: Buffer | null): Buffer {
-  const text = previous?.toString('utf8') ?? '';
+  const text = previous?.toString('utf8') ?? 'version:3955\nlang:ru_ru\nresourcePacks:["vanilla","file/Create_Russified-4.1.1-universal.zip","file/SodiumTranslations.zip","file/KAYVEL-Veil-GLSL430-TEST.zip"]\n';
   if (previous && (!Buffer.from(text).equals(previous) || text.includes('\0'))) throw new Error('Не удалось прочитать options.txt. Настройки сохранены без изменений.');
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const seen = new Set<string>();

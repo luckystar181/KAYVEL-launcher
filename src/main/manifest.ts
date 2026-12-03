@@ -11,7 +11,7 @@ export interface Manifest {
   schemaVersion: 1;
   buildVersion: string;
   minecraftVersion: '1.21.1';
-  neoforgeVersion: '21.1.252';
+  neoforgeVersion: '21.1.268';
   files: ManagedFile[];
 }
 
@@ -52,7 +52,7 @@ export function verifyManifest(bytes: Buffer, signatureBase64: string, publicKey
   }
   const data: unknown = JSON.parse(bytes.toString('utf8'));
   if (!record(data) || data.schemaVersion !== 1 || data.minecraftVersion !== '1.21.1' ||
-      data.neoforgeVersion !== '21.1.252' || typeof data.buildVersion !== 'string' ||
+      data.neoforgeVersion !== '21.1.268' || typeof data.buildVersion !== 'string' ||
       !/^[a-zA-Z0-9._-]{1,64}$/.test(data.buildVersion) || !Array.isArray(data.files) ||
       data.files.length > 2000) throw new Error('Unsupported manifest');
 

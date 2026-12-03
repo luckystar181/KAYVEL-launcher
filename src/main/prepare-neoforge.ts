@@ -107,7 +107,7 @@ export async function prepareNeoForge(files: PreparationFiles, java: string, min
   await files.downloads([{
     path: '.preparation/neoforge-installer.jar',
     url: `https://maven.neoforged.net/releases/net/neoforged/neoforge/${NEOFORGE_VERSION}/${NEOFORGE_PROFILE}-installer.jar`,
-    size: 6972019, hash: 'd0345e2a104ce4633065f572310ba6e0dd428bb6a73364cf0c2443ed9f8950ad', algorithm: 'sha256'
+    size: 6992416, hash: '6e9da1f350ab34b303ebdec2d446389bd176632d84b61f7ba52eb5a80086c8ff', algorithm: 'sha256'
   }], 'neoforge', report);
   stageProgress(report, 'neoforge', 'Чтение закреплённого профиля NeoForge');
   const entries = await readZipFiles(files.path('.preparation/neoforge-installer.jar'), name => ['install_profile.json', 'version.json', 'data/client.lzma'].includes(name), 20_000_000);

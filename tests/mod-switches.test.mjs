@@ -22,7 +22,7 @@ async function fixture(run) {
     url: `https://github.com/example/kayvel/releases/download/test/mod${index}.jar`
   }));
   files.push({ path: 'resourcepacks/example.zip', content: Buffer.from('fictional resource pack'), url: 'https://github.com/example/kayvel/releases/download/test/pack.zip' });
-  const manifest = { schemaVersion: 1, buildVersion: 'test', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.252', files: files.map(file => ({ path: file.path, size: file.content.length, sha256: hash(file.content), url: file.url })) };
+  const manifest = { schemaVersion: 1, buildVersion: 'test', minecraftVersion: '1.21.1', neoforgeVersion: '21.1.268', files: files.map(file => ({ path: file.path, size: file.content.length, sha256: hash(file.content), url: file.url })) };
   const bytes = Buffer.from(JSON.stringify(manifest));
   const signature = sign(null, bytes, keys.privateKey).toString('base64');
   const originalFetch = globalThis.fetch;
